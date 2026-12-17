@@ -158,11 +158,14 @@ function buildMock() {
     lifeInputs: { debts: [ { id: 't-d1', name: 'บ้าน', amount: 3000000, included: true } ], responsibilities: [ { id: 't-r1', name: 'ดูแลพ่อแม่', amount: 1200000, included: true } ] },
     healthInputs: { hospital: { name: 'โรงพยาบาลกรุงเทพ', region: 'กรุงเทพและปริมณฑล', std: 11300, vip: 0 }, tier: 'std', premium: 40000 },
     policies: [
-      { id: 't-p1', name: 'ตลอดชีพ 20/99', company: 'AIA', type: 'ตลอดชีพ', number: 'T001', start: '2006-11-01', end: '2085-11-01', lifeCoverage: 2000000, premium: 50000, payYearsMain: 20,
+      /* ยอดเบี้ยรวมของทุกหน้านับเฉพาะฉบับที่ยังอยู่ในช่วงชำระเบี้ย “ณ วันนี้” (calc.js หมวด 4a) → กรมธรรม์จำลองทั้ง 3 ฉบับที่กรอกระยะชำระ
+         ตั้งให้ยังชำระอยู่อีกนาน: งวดสุดท้าย 1 พ.ย. 2578 (ฉบับแรก) · 15 ม.ค. 2582 · 1 มี.ค. 2583 — ค่าที่คาดของยอดเบี้ยจึงใช้ได้ถึง 1 พ.ย. 2578
+         (หลังจากนั้นต้องเลื่อนวันเริ่มของฉบับแรก) · กติกา “ชำระครบแล้ว ไม่นับเบี้ย” ทดสอบแยกในกลุ่ม “ชำระครบแล้ว (ไม่นับเบี้ย)” โดยย้อนวันเริ่มของฉบับแรกเป็นปี 2549 */
+      { id: 't-p1', name: 'ตลอดชีพ 20/99', company: 'AIA', type: 'ตลอดชีพ', number: 'T001', start: '2016-11-01', end: '2085-11-01', lifeCoverage: 2000000, premium: 50000, payYearsMain: 20,
         riders: [ { type: 'medical', name: 'H&S', premium: 18000, perVisit: 500000 }, { type: 'critical', name: 'CI', premium: 8000, ciSevere: 1000000 } ] },
-      { id: 't-p2', name: 'ส่งมอบ', company: 'AIA', type: 'ส่งมอบ', number: 'T002', start: '2020-01-15', end: '2080-01-15', lifeCoverage: 3000000, premium: 80000, payYearsMain: 10, riders: [] },
+      { id: 't-p2', name: 'ส่งมอบ', company: 'AIA', type: 'ส่งมอบ', number: 'T002', start: '2020-01-15', end: '2080-01-15', lifeCoverage: 3000000, premium: 80000, payYearsMain: 20, riders: [] },
       { id: 't-p3', name: 'PA', company: 'AIA', type: 'PA', number: 'T003', start: yearsAgo(1, 0), end: daysFromNow(50), lifeCoverage: 1000000, premium: 5000, riders: [] },
-      { id: 't-p4', name: 'บำนาญ', company: 'AIA', type: 'บำนาญ', number: 'T004', start: '2021-03-01', end: '2071-03-01', lifeCoverage: 0, premium: 60000, payYearsMain: 10, riders: [] },
+      { id: 't-p4', name: 'บำนาญ', company: 'AIA', type: 'บำนาญ', number: 'T004', start: '2021-03-01', end: '2071-03-01', lifeCoverage: 0, premium: 60000, payYearsMain: 20, riders: [] },
     ],
     taxInputs: { salary: 1200000, bonus: 0, other: 0, inc402: 0, inc403: 300000, inc404: 0, inc405: 600000, inc406: 0, inc407: 0, inc408: 200000,
       act403: 0, act405: 50000, act406: 0, act407: 0, act408: 0,
@@ -444,10 +447,10 @@ async function runAll() {
       check(T, 'ข้อมูลตารางมาจากสูตรกลาง CALC.policySummary (ไฟล์ PDF ใช้ชุดเดียวกัน) — หน้านี้เพิ่มเฉพาะคอลัมน์ปุ่มลบ',
         JSON.stringify(cm.rows) === JSON.stringify(m.rows) && JSON.stringify(cm.total) === JSON.stringify(m.total) && m.cols.length === cm.cols.length + 1 && m.cols[m.cols.length - 1].key === 'act', true);
       check(T, 'หัวตาราง: ชื่อลูกค้าเติม “คุณ” · ไม่มีครอบครัว → ไม่มีแถบครอบครัว', m.personName + ' | ' + m.familyName, 'คุณทดสอบ อัตโนมัติ | ');
-      check(T, 'วันที่แบบ วัน/เดือน/ปี พ.ศ. 2 หลัก (1 พ.ย. 2549 → 1/11/49 · 1 พ.ย. 2628 → 1/11/28)', m.rows[0].start + ' | ' + m.rows[0].end, '1/11/49 | 1/11/28');
-      check(T, 'ตลอดชีพ 20/99 เริ่มปี 2549 ชำระ 20 ปี → “ชำระครบแล้ว”', m.rows[0].due, 'ชำระครบแล้ว');
-      check(T, 'ส่งมอบ เริ่ม 15 ม.ค. 2563 ชำระ 10 ปี → ครบกำหนดชำระครั้งถัดไป 15/1/70', m.rows[1].due, '15/1/70');
-      check(T, 'บำนาญ เริ่ม 1 มี.ค. 2564 ชำระ 10 ปี → ครบกำหนดชำระครั้งถัดไป 1/3/70', m.rows[3].due, '1/3/70');
+      check(T, 'วันที่แบบ วัน/เดือน/ปี พ.ศ. 2 หลัก (1 พ.ย. 2559 → 1/11/59 · 1 พ.ย. 2628 → 1/11/28)', m.rows[0].start + ' | ' + m.rows[0].end, '1/11/59 | 1/11/28');
+      check(T, 'ตลอดชีพ 20/99 เริ่ม 1 พ.ย. 2559 ชำระ 20 ปี → ครบกำหนดชำระครั้งถัดไป 1/11/70', m.rows[0].due, '1/11/70');
+      check(T, 'ส่งมอบ เริ่ม 15 ม.ค. 2563 ชำระ 20 ปี → ครบกำหนดชำระครั้งถัดไป 15/1/70', m.rows[1].due, '15/1/70');
+      check(T, 'บำนาญ เริ่ม 1 มี.ค. 2564 ชำระ 20 ปี → ครบกำหนดชำระครั้งถัดไป 1/3/70', m.rows[3].due, '1/3/70');
       check(T, 'แถว 1 ทุนประกัน | ค่ารักษา | CI', one(m.rows[0], 'life') + ' | ' + one(m.rows[0], 'med') + ' | ' + one(m.rows[0], 'ci'), '2000000 | 500000/ครั้ง H&S | 1000000 CI');
       check(T, 'แบบ “ส่งมอบ” ลงคอลัมน์ทุนประกัน (ช่องเงินเอาประกัน) · PA ลงคอลัมน์ AI', one(m.rows[1], 'life') + ' | ' + one(m.rows[2], 'ai') + ' | ' + one(m.rows[2], 'life'), '3000000 | 1000000 | -');
       check(T, 'เบี้ยต่อปีของแถว 1 = สัญญาหลัก 50,000 + สัญญาเพิ่มเติม 26,000', m.rows[0].premYear, 76000);
@@ -481,12 +484,12 @@ async function runAll() {
         cov({ type: 'ตลอดชีพ', lifeCoverage: 100000, riderHealthCov: 300000, riderHealthName: 'HS', riderCriticalCov: 500000, riderAccidentCov: 200000, riderIncomeDaily: 1000, riderDisabilityMonthly: 10000 }),
         'life=100000 ; tpd=10000/เดือน ; ai=200000 ; ci=500000 ; hb=1000/วัน ; med=300000/ครั้ง HS');
 
-      /* ครบกำหนดชำระเบี้ยฯ (ถือว่าชำระรายปี) */
+      /* ครบกำหนดชำระเบี้ยฯ — กรมธรรม์ที่ไม่ได้ระบุงวดชำระ = รายปี (งวดชำระอื่นอยู่ในกลุ่ม “งวดชำระ · สถานะกรมธรรม์”) */
       const due = p => W.summaryDue(p, DAY);
       check(T, 'ครบกำหนดชำระ: ไม่ได้กรอกวันเริ่ม → “-”', due({ payYearsMain: 20 }), '-');
       check(T, 'ครบกำหนดชำระ: เริ่ม 7 พ.ค. 2569 → 7/5/70', due({ start: '2026-05-07', payYearsMain: 20 }), '7/5/70');
       check(T, 'ครบกำหนดชำระ: เริ่ม 29 ก.พ. → ปีที่ไม่มี 29 ก.พ. ใช้ 28/2', due({ start: '2020-02-29', payYearsMain: 20 }), '28/2/70');
-      check(T, 'ครบกำหนดชำระ: ชำระครั้งเดียว → “ชำระครบแล้ว”', due({ start: '2025-01-01', payYearsMain: 1 }), 'ชำระครบแล้ว');
+      check(T, 'ครบกำหนดชำระ: ระยะชำระ 1 ปี (ชำระงวดเดียว) → “ชำระครบแล้ว”', due({ start: '2025-01-01', payYearsMain: 1 }), 'ชำระครบแล้ว');
       check(T, 'ครบกำหนดชำระ: ไม่ได้กรอกระยะชำระ ใช้วันครบสัญญาเป็นเพดาน → “-”', due({ start: '2025-12-19', end: '2026-12-19' }), '-');
       check(T, 'ครบกำหนดชำระ: ไม่ได้กรอกทั้งระยะชำระและวันครบสัญญา → วันครบรอบถัดไป', due({ start: '2020-06-01' }), '1/6/70');
 
@@ -534,6 +537,442 @@ async function runAll() {
         check(T, 'บนจอ: ไม่มีกรมธรรม์ → ซ่อนตาราง แสดงข้อความ “กด + เพิ่มกรมธรรม์”', D.getElementById('policy-table-wrap').style.display + ' / ' + D.getElementById('policy-empty-state').style.display + ' / ' + q('.sum-row'), 'none / block / 0');
       } finally { W.renderTable(c.policies); }
       check(T, 'บนจอ: วาดตารางกลับเป็นข้อมูลจริงของลูกค้า', q('#policy-tbody .sum-row'), 4);
+    });
+
+    /* งวดชำระ · สถานะกรมธรรม์ · ตัวแทนที่ดูแล · เจ็บป่วยระยะสุดท้าย — ช่องชุดเดียวกับแอปสรุปกรมธรรม์ของสำนักงาน (calc.js หมวด 4a)
+       เบี้ยเก็บเป็นต่อปีเสมอ (ฟอร์มรับ/แสดงเป็นต่องวด) · กรมธรรม์ที่ไม่มีผลบังคับยังอยู่ในรายการ แต่ไม่นับในยอดรวมของทุกหน้า
+       ค่าที่คาดคำนวณมือจากลูกค้าจำลอง + กรมธรรม์เพิ่ม 4 ฉบับ (EXTRA) ด้านล่าง */
+    await group('งวดชำระ · สถานะกรมธรรม์', async () => {
+      const T = 'งวดชำระ · สถานะกรมธรรม์';
+      let W = await openPage('policies.html');
+      const C = W.CALC, DAY = '2026-11-20';
+      const M = 'รายเดือน', Q = 'ราย 3 เดือน', H = 'ราย 6 เดือน', Y = 'รายปี', ONE = 'ชำระครั้งเดียว';
+      const LAPSED = 'ขาดอายุ', HOLIDAY = 'หยุดพักชำระเบี้ย';
+
+      /* ── สูตรกลาง ── */
+      check(T, 'งวดชำระ: ไม่ได้กรอก / ค่าที่ไม่รู้จัก = รายปี · รายเดือน 12 งวดต่อปี · ราย 3 เดือน งวดละ 3 เดือน',
+        [C.payMode({}).key, C.payMode({ payMode: 'xx' }).key, C.payMode(M).perYear, C.payMode({ payMode: Q }).months].join(' | '), 'รายปี | รายปี | 12 | 3');
+      check(T, 'สถานะ: ไม่ได้กรอก · มีผลบังคับ · หยุดพักชำระเบี้ย = มีผลบังคับ · ขาดอายุ / ครบสัญญา / เวนคืน-ยกเลิก / ไม่ผ่านการพิจารณา = ไม่มีผลบังคับ',
+        C.POLICY_STATUSES.map(s => C.policyActive({ status: s }) ? 1 : 0).join('') + ' ' + C.policyActive({}), '110000 true');
+      check(T, 'เบี้ยสัญญาหลักต่อปีที่นับ: รายปี 24,000 · รายเดือน (เก็บต่อปี) 24,000 · ชำระครั้งเดียว 0 · ขาดอายุ 0 · หยุดพักชำระเบี้ย 24,000',
+        [{}, { payMode: M }, { payMode: ONE }, { status: LAPSED }, { status: HOLIDAY }].map(x => C.premiumYear(Object.assign({ premium: 24000 }, x))).join(' '), '24000 24000 0 0 24000');
+      const due = (p, day) => C.policyDue(p, day || DAY);
+      check(T, 'ครบกำหนดชำระ เริ่ม 7 พ.ค. 2569 ณ 20 พ.ย. 2569: รายปี 7/5/70 · ราย 6 เดือน 7/5/70 · ราย 3 เดือน 7/2/70 · รายเดือน 7/12/69',
+        [Y, H, Q, M].map(m => due({ start: '2026-05-07', payYearsMain: 20, payMode: m }).text).join(' | '), '7/5/70 | 7/5/70 | 7/2/70 | 7/12/69');
+      check(T, 'ครบกำหนดชำระ: ให้วันที่เต็มสำหรับการแจ้งเตือนหน้าแรก (รายเดือน → 2026-12-07)', due({ start: '2026-05-07', payYearsMain: 20, payMode: M }).date, '2026-12-07');
+      check(T, 'รายเดือน เริ่มวันที่ 31: เดือนที่ไม่มีวันที่ 31 ใช้วันสุดท้ายของเดือน (30/11/69 · ก.พ. → 28/2/70)',
+        due({ start: '2026-08-31', payYearsMain: 10, payMode: M }).text + ' | ' + due({ start: '2026-08-31', payYearsMain: 10, payMode: M }, '2027-02-10').text, '30/11/69 | 28/2/70');
+      check(T, 'รายเดือน: งวดที่ครบกำหนดวันนี้ยังนับเป็นงวดถัดไป', due({ start: '2026-10-20', payYearsMain: 10, payMode: M }).text, '20/11/69');
+      check(T, 'รายเดือน ชำระ 10 ปี เริ่ม 15 ธ.ค. 2559: งวดสุดท้าย 15/11/69 · หลังจากนั้น “ชำระครบแล้ว”',
+        due({ start: '2016-12-15', payYearsMain: 10, payMode: M }, '2026-11-10').text + ' | ' + due({ start: '2016-12-15', payYearsMain: 10, payMode: M }).text, '15/11/69 | ชำระครบแล้ว');
+      check(T, 'รายเดือน ไม่ได้กรอกระยะชำระ: ใช้วันครบสัญญาเป็นเพดาน (10/12/69 · ถึงวันครบสัญญาแล้ว → “-”)',
+        due({ start: '2026-01-10', end: '2027-01-10', payMode: M }).text + ' | ' + due({ start: '2026-01-10', end: '2027-01-10', payMode: M }, '2026-12-20').text, '10/12/69 | -');
+      check(T, 'ชำระครั้งเดียว: “ชำระครบแล้ว” · ยังไม่ถึงวันเริ่มกรมธรรม์ → วันเริ่ม',
+        due({ start: '2025-01-01', payMode: ONE }).text + ' | ' + due({ start: '2026-12-01', payMode: ONE }).text + ' ' + due({ start: '2026-12-01', payMode: ONE }).date, 'ชำระครบแล้ว | 1/12/69 2026-12-01');
+      check(T, 'หยุดพักชำระเบี้ย / ขาดอายุ: ช่องครบกำหนดชำระขึ้นชื่อสถานะ และไม่มีวันที่ให้แจ้งเตือน',
+        [HOLIDAY, LAPSED].map(s => { const d = due({ start: '2026-05-07', payYearsMain: 20, payMode: M, status: s }); return d.text + '[' + d.date + ']'; }).join(' | '), 'หยุดพักชำระเบี้ย[] | ขาดอายุ[]');
+      const mix = [
+        { name: 'A', type: 'ตลอดชีพ', premium: 10000 },
+        { name: 'B', type: 'ตลอดชีพ', premium: 20000, status: LAPSED },
+        { name: 'C', type: 'สะสมทรัพย์', premium: 300000, payMode: ONE },
+        { name: 'D', type: 'ตลอดชีพ', premium: 5000, status: HOLIDAY },
+        { name: 'E', type: 'สุขภาพ', premium: 12000, payMode: M },
+      ];
+      const pp = C.policyPremiums(mix);
+      check(T, 'เบี้ยเพื่อลดหย่อน: นับเฉพาะฉบับที่มีผลบังคับและไม่ใช่ชำระครั้งเดียว (ชีวิต 10,000 + 5,000 · สุขภาพ 12,000 · รวม 27,000)', pp.life + ' / ' + pp.health + ' / ' + pp.total, '15000 / 12000 / 27000');
+      check(T, 'เบี้ยเพื่อลดหย่อน: ผลรายฉบับเรียงตรงกับรายการเดิม และบอกเหตุที่ไม่นับ', pp.byPolicy.map(d => d.skipped || '-').join(' '), '- status single - -');
+      check(T, 'เบี้ยเพื่อลดหย่อน: ฉบับที่ไม่นับทั้งฉบับแยกรายการไว้ ไม่ปนกับหมายเหตุเบี้ยที่ลดหย่อนไม่ได้', pp.skipped.map(s => s.name + ' ' + s.amount).join(' | ') + ' / ' + pp.notes.length, 'B 20000 | C 300000 / 0');
+      check(T, 'ทุนชีวิตที่มี / ความคุ้มครองสุขภาพที่มี: ไม่นับกรมธรรม์ที่เวนคืนหรือขาดอายุ',
+        (() => { const l = C.legacyCover({ policies: [{ type: 'ตลอดชีพ', lifeCoverage: 1000000 }, { type: 'ตลอดชีพ', lifeCoverage: 2000000, status: 'เวนคืน/ยกเลิก' }] }); return l.cover + ' / ' + l.count; })() + ' / ' +
+        C.healthFromPolicies({ policies: [{ riders: [{ type: 'critical', ciSevere: 500000 }] }, { status: LAPSED, riders: [{ type: 'critical', ciSevere: 800000 }] }] }).ciSevere, '1000000 / 1 / 500000');
+
+      /* ── ตารางสรุป: ลูกค้าจำลอง 4 ฉบับ + รายเดือน · ขาดอายุ · ชำระครั้งเดียว · หยุดพักชำระเบี้ย (ราย 3 เดือน) ── */
+      const EXTRA = [
+        { id: 't-m1', name: 'รายเดือนทดสอบ', company: 'AIA', type: 'ตลอดชีพ', number: 'TM01', start: '2026-05-07', end: '2086-05-07', lifeCoverage: 1000000, premium: 24000, payMode: M, payYearsMain: 20,
+          agent: 'สมชาย ใจดี', terminalAmount: 500000, riders: [{ type: 'medical', name: 'HS', premium: 12000, perVisit: 300000 }] },
+        { id: 't-m2', name: 'ขาดอายุทดสอบ', company: 'AIA', type: 'ตลอดชีพ', number: 'TM02', start: '2015-03-01', end: '2085-03-01', lifeCoverage: 2000000, premium: 30000, payYearsMain: 20, status: LAPSED,
+          riders: [{ type: 'critical', name: 'CI', premium: 6000, ciSevere: 800000 }] },
+        { id: 't-m3', name: 'ชำระครั้งเดียวทดสอบ', company: 'AIA', type: 'สะสมทรัพย์', number: 'TM03', start: '2024-02-01', end: '2039-02-01', lifeCoverage: 600000, premium: 500000, payMode: ONE, riders: [] },
+        { id: 't-m4', name: 'หยุดพักทดสอบ', company: 'AIA', type: 'ตลอดชีพ', number: 'TM04', start: '2019-08-10', end: '2089-08-10', lifeCoverage: 300000, premium: 10000, payYearsMain: 20, status: HOLIDAY, payMode: Q, riders: [] },
+      ];
+      const c0 = W.getCurrentClient();
+      const snapshot = JSON.stringify(c0.policies);               /* คืนกรมธรรม์ของลูกค้าจำลองเมื่อจบกลุ่มนี้ */
+      const list = c0.policies.concat(EXTRA);
+      const m = W.buildPolicySummary(list, c0, DAY);
+      const hasCol = (mm, k) => mm.cols.some(x => x.key === k);
+      const colFlags = mm => ['agent', 'term', 'premInst', 'premMonth'].map(k => hasCol(mm, k)).join(' ');
+      check(T, 'ตาราง: กรมธรรม์เดิมที่ชำระรายปีทั้งหมด → คอลัมน์เหมือนเดิม (ไม่มีตัวแทน/เจ็บป่วยระยะสุดท้าย/รายงวด · ยังมี “เฉลี่ยต่อเดือน”)', colFlags(W.buildPolicySummary(c0.policies, c0, DAY)), 'false false false true');
+      check(T, 'ตาราง: มีฉบับที่กรอกตัวแทน/เจ็บป่วยระยะสุดท้าย และฉบับที่ไม่ได้ชำระรายปี → เพิ่ม 2 คอลัมน์ และ “รายงวด” แทน “เฉลี่ยต่อเดือน” (19 คอลัมน์)', colFlags(m) + ' / ' + m.cols.length, 'true true true false / 19');
+      check(T, 'ตาราง: 8 แถว · มีผลบังคับ 7 · ไม่มีผลบังคับ 1', m.rows.length + ' / ' + m.activeCount + ' / ' + m.inactiveCount, '8 / 7 / 1');
+      const R = m.rows.slice(4);
+      check(T, 'ตาราง: ช่องครบกำหนดชำระของ 4 ฉบับที่เพิ่ม', R.map(r => r.due).join(' | '), '7/12/69 | ขาดอายุ | ชำระครบแล้ว | หยุดพักชำระเบี้ย');
+      check(T, 'ตาราง: เบี้ยรายงวด = เบี้ยต่อปี (สัญญาหลัก + สัญญาเพิ่มเติม) ÷ จำนวนงวด — รายเดือน 36,000 ÷ 12 · ราย 3 เดือน 10,000 ÷ 4 · ชำระครั้งเดียวแสดงยอดครั้งนั้น',
+        R.map(r => r.premInst + ' ' + r.premMode).join(' | '), '3000 รายเดือน | 0 รายปี | 500000 ชำระครั้งเดียว | 2500 ราย 3 เดือน');
+      check(T, 'ตาราง: เบี้ยต่อปีของแถว (ชำระครั้งเดียว = 0) และแถวที่นับในยอดรวม', R.map(r => r.premYear).join(' | ') + ' / ' + R.map(r => r.counted).join(' '), '36000 | 36000 | 0 | 10000 / true false false true');
+      check(T, 'แถวรวม: ทุนประกัน 5M + 1M + 0.6M + 0.3M (ไม่นับฉบับขาดอายุ 2M) · เจ็บป่วยระยะสุดท้าย · ค่ารักษา 500,000 + 300,000 · CI ไม่นับของฉบับขาดอายุ',
+        [m.total.cov.life, m.total.cov.term, m.total.cov.med, m.total.cov.ci].join(' | '), '6900000 | 500000 | 800000 | 1000000');
+      check(T, 'แถวรวม: เบี้ยต่อปี 221,000 + 36,000 + 10,000 (ไม่นับขาดอายุและชำระครั้งเดียว)', m.total.premYear, 267000);
+      check(T, 'แถวรวม: เบี้ยต่อปีเท่ากับสูตรเบี้ยเพื่อลดหย่อน (CALC.policyPremiums) ของรายการเดียวกัน', m.total.premYear, C.policyPremiums(list).total);
+      check(T, 'แถวรวม: ยอดรายงวดแยกตามงวดชำระ ไม่บวกข้ามงวด', m.total.premInst.map(g => g.mode + ' ' + g.amount).join(' | '), 'รายเดือน 3000 | ราย 3 เดือน 2500');
+      check(T, 'บรรทัดสรุป: บอกจำนวนที่มีผลบังคับ และเบี้ยเฉลี่ยต่อเดือน (267,000 ÷ 12)', m.statsLine,
+        'กรมธรรม์ 8 ฉบับ (มีผลบังคับ 7 ฉบับ) · บริษัท AIA · เบี้ยรวมประมาณ 267,000 บาท/ปี (เฉลี่ยเดือนละ 22,250 บาท) · ข้อมูล ณ วันที่ 20 พฤศจิกายน 2569');
+      const gone = day => W.buildPolicySummary([{ name: 'x', status: LAPSED, start: '2020-12-01', end: '2026-12-01', premium: 1000 }], c0, day).rows[0];
+      check(T, 'ฉบับขาดอายุ: ไม่ติดป้าย “อีก … วัน” และช่องครบกำหนดชำระยังเป็นสถานะแม้เลยวันครบสัญญา',
+        gone(DAY).expiring + ' ' + gone(DAY).due + ' | ' + gone('2027-01-01').expired + ' ' + gone('2027-01-01').due, 'false ขาดอายุ | true ขาดอายุ');
+
+      const clean = s => String(s || '').replace(/\s+/g, ' ').trim();
+      try {
+        /* ── บันทึก 4 ฉบับลงลูกค้าจำลอง แล้วเปิดแต่ละหน้าใหม่ ── */
+        patchMock(c => { c.policies = c.policies.concat(JSON.parse(JSON.stringify(EXTRA))); });
+        W = await openPage('policies.html');
+        let D = W.document, $ = id => D.getElementById(id), q = s => D.querySelectorAll(s).length;
+        const tx = s => clean((D.querySelector(s) || {}).textContent);
+        const c = W.getCurrentClient();
+        check(T, 'สรุปกรมธรรม์ (หัวหน้า): กรมธรรม์ 7 ฉบับ · ความคุ้มครอง 7,900,000 · เบี้ยสัญญาหลัก 195,000 + 24,000 + 10,000',
+          [tx('#dhs-count'), /7,900,000/.test(tx('#dhs-coverage')), /229,000/.test(tx('#dhs-premium'))].join(' | '), '7 ฉบับ | true | true');
+        check(T, 'บนจอ: หัวคอลัมน์ 19 · แถว 8 · แถวสีจาง 1 (ฉบับขาดอายุ)', q('.sum-head th') + ' / ' + q('#policy-tbody .sum-row') + ' / ' + q('#policy-tbody .sum-row.inactive'), '19 / 8 / 1');
+        check(T, 'บนจอ: แถวรวม “รวม 7 กรมธรรม์ที่มีผลบังคับ” · เบี้ย 267,000 · รายงวด 3,000 รายเดือน และ 2,500 ราย 3 เดือน',
+          [/รวม 7 กรมธรรม์ที่มีผลบังคับ/, /267,000/, /3,000\s*รายเดือน/, /2,500\s*ราย 3 เดือน/].map(re => re.test(tx('#totals-row'))).join(' '), 'true true true true');
+        check(T, 'บนจอ: บรรทัดสรุปและหมายเหตุใต้ตารางบอกเรื่องกรมธรรม์ที่ไม่มีผลบังคับ', /\(มีผลบังคับ 7 ฉบับ\)/.test(tx('.sum-sub')) + ' ' + /ไม่มีผลบังคับ ไม่นับในแถวรวม/.test(tx('.sum-foot')), 'true true');
+        check(T, 'บนจอ (การ์ดจอแคบ): ฉบับขาดอายุขึ้นสถานะและ “ไม่นับในยอดรวม” · แถวรวมมียอดรายงวด',
+          /ขาดอายุ/.test(tx('.sum-cards .sum-card.inactive .sum-card-meta')) + ' ' + /ไม่นับในยอดรวม/.test(tx('.sum-cards .sum-card.inactive .sum-card-foot')) + ' ' + /รายงวด: 3,000 รายเดือน · 2,500 ราย 3 เดือน/.test(tx('.sum-card-total')), 'true true true');
+        const lbl = id => clean($(id).previousElementSibling.textContent);
+        W.openDetail(4);
+        check(T, 'หน้าต่างรายละเอียด (รายเดือน): งวดชำระ · เบี้ยสัญญาหลักต่องวด 24,000 ÷ 12 · ตัวแทนที่ดูแล · เจ็บป่วยระยะสุดท้าย',
+          [clean($('md-pay-mode').textContent), lbl('md-monthly'), clean($('md-monthly').textContent), clean($('md-agent').textContent), clean($('md-terminal-amt').textContent)].join(' | '),
+          'รายเดือน | เบี้ยสัญญาหลักต่องวด (รายเดือน) | ฿ 2,000 / งวด | สมชาย ใจดี | ฿ 500,000 บาท');
+        check(T, 'หน้าต่างรายละเอียด (รายเดือน): แสดงวันครบกำหนดชำระงวดถัดไป', /^\d{1,2}\/\d{1,2}\/\d{2}$/.test(clean($('md-due').textContent)), true);
+        W.openDetail(5);
+        check(T, 'หน้าต่างรายละเอียด (ขาดอายุ): ป้ายสถานะ “ไม่นับในยอดรวม” แทนป้าย “ยังมีผลบังคับ” · ซ่อนตัวแทน/เจ็บป่วยระยะสุดท้ายที่ไม่ได้กรอก',
+          [/ขาดอายุ · ไม่นับในยอดรวม/.test(clean($('md-badges').textContent)), /ยังมีผลบังคับ/.test($('md-badges').textContent), clean($('md-due').textContent), $('md-agent-item').style.display, $('md-terminal-item').style.display].join(' | '),
+          'true | false | ขาดอายุ | none | none');
+        const lapsedTax = clean($('md-taxdeduct').textContent) + ' ' + clean($('md-taxsave').textContent);
+        W.openDetail(6);
+        check(T, 'หน้าต่างรายละเอียด: ฉบับขาดอายุไม่แสดงยอดลดหย่อนภาษี · ชำระครั้งเดียวบอกว่าลดหย่อนได้เฉพาะปีที่ชำระ',
+          lapsedTax + ' | ' + clean($('md-taxdeduct-lbl').textContent), '— — | ลดหย่อนภาษีได้ (เฉพาะปีที่ชำระ · ประมาณ)');
+        check(T, 'หน้าต่างรายละเอียด (ชำระครั้งเดียว): ป้ายเบี้ยบอกว่าชำระครั้งเดียว · ไม่มีเบี้ยเฉลี่ยต่อเดือน · ป้าย “ไม่นับเป็นเบี้ยต่อปี”',
+          [lbl('md-premium'), clean($('md-monthly').textContent), /ไม่นับเป็นเบี้ยต่อปี/.test($('md-badges').textContent)].join(' | '), 'เบี้ยประกัน (ชำระครั้งเดียว) | — | true');
+        W.openDetail(0);
+        check(T, 'หน้าต่างรายละเอียด (กรมธรรม์เดิม): ยังเป็น “เบี้ยประกันรายปี” + “เบี้ยเฉลี่ยต่อเดือน” (50,000 ÷ 12) · งวดชำระรายปี',
+          [lbl('md-premium'), lbl('md-monthly'), clean($('md-monthly').textContent), clean($('md-pay-mode').textContent)].join(' | '), 'เบี้ยประกันรายปี | เบี้ยเฉลี่ยต่อเดือน | ฿ 4,167 / เดือน | รายปี');
+        W.closeDetail();
+        const have = W.coverageHaveByType(c.policies);
+        check(T, 'กราฟใยแมงมุม / ช่องโหว่: ทุนชีวิต 2M + 1M + 0.6M + 0.3M · โรคร้ายแรง 1M (ไม่นับฉบับขาดอายุ)', have['ชีวิต'] + ' | ' + have['โรคร้ายแรง'], '3900000 | 1000000');
+        const pds = tx('#policy-detail-summary');
+        check(T, 'การ์ดสรุปประกัน: “ทั้งหมด 8 ฉบับ · มีผลบังคับ 7 ฉบับ” · เบี้ยสัญญาหลักรวม 229,000 · เบี้ยสัญญาเพิ่มเติมรวม 26,000 + 12,000',
+          [/ทั้งหมด 8 ฉบับ · มีผลบังคับ 7 ฉบับ/, /เบี้ยฯสัญญาหลักรวม\s*229,000/, /เบี้ยฯสัญญาเพิ่มเติมรวม\s*38,000/].map(re => re.test(pds)).join(' '), 'true true true');
+        check(T, 'การ์ดสรุปประกัน (รายฉบับ): แสดงงวดชำระ + เบี้ยต่องวดรวมสัญญาเพิ่มเติม · สถานะของฉบับขาดอายุ',
+          /งวดชำระ\s*รายเดือน · งวดละ 3,000 \(รวมสัญญาเพิ่มเติม\)/.test(pds) + ' ' + /สถานะกรมธรรม์\s*ขาดอายุ \(ไม่นับในยอดรวม\)/.test(pds), 'true true');
+        check(T, 'สรุปต้นทุนประกัน: เบี้ยรายปี 267,000 จาก 7 กรมธรรม์ · การแจ้งเตือนไม่มีฉบับขาดอายุ',
+          /267,000/.test(tx('#cost-grid')) + ' ' + /7 กรมธรรม์/.test(tx('#cost-grid')) + ' ' + /ขาดอายุทดสอบ/.test(tx('#alert-list')), 'true true false');
+
+        /* ── หน้าอื่นใช้กติกาเดียวกัน ── */
+        const DB = await openPage('dashboard.html');
+        const dtx = id => clean((DB.document.getElementById(id) || {}).textContent);
+        check(T, 'หน้าแรก: กรมธรรม์ 7 ฉบับ · เบี้ยรายปี 229,000 · ความคุ้มครอง 7,900,000',
+          [dtx('stat-policies'), /229,000/.test(dtx('stat-premium')), /7,900,000/.test(dtx('stat-coverage'))].join(' | '), '7 ฉบับ | true | true');
+        const fixed = new Date(2026, 10, 20);
+        const dc = DB.getClients().find(x => x.id === TEST_ID);
+        const ev = p => DB.computePolicyEvents(p, fixed).map(e => e.kind + (e.kind === 'premium' ? '@' + DB._dashIso(e.date) : '')).sort().join(',') || 'ไม่มี';
+        check(T, 'หน้าแรก (แจ้งเตือน ณ 20 พ.ย. 2569): รายเดือน → งวดถัดไป 7 ธ.ค. · ขาดอายุ → ไม่เตือน · ชำระครั้งเดียว / หยุดพักชำระเบี้ย → เฉพาะครบสัญญา',
+          dc.policies.slice(4).map(ev).join(' | '), 'end,premium@2026-12-07 | ไม่มี | end | end');
+        check(T, 'หน้าแรก (แจ้งเตือน): กรมธรรม์เดิมที่ชำระรายปียังได้วันครบรอบปีถัดไป · รุ่นเก่าที่เก็บวันเริ่มไว้ที่ startDate ก็เช่นกัน',
+          ev(dc.policies[1]) + ' | ' + ev({ startDate: '2024-03-10' }), 'end,premium@2027-01-15 | premium@2027-03-10');
+        const LI = await openPage('life-insurance.html');
+        check(T, 'หน้าประกันชีวิต: ทุนชีวิตที่มี 5M + 1M + 0.6M + 0.3M (ไม่นับฉบับขาดอายุ 2M)', LI.getCurrentLifeCoverage(), 6900000);
+        const CL = await openPage('clients.html');
+        const ctx = id => clean((CL.document.getElementById(id) || {}).textContent);
+        check(T, 'หน้าลูกค้า: กรมธรรม์ 7 ฉบับ · เบี้ย 229,000 · รายการล่าสุดบอก “ชำระครั้งเดียว” และสถานะ',
+          [ctx('p-stat-pol'), /229,000/.test(ctx('p-stat-prem')), /500,000 ชำระครั้งเดียว/.test(ctx('recent-policy-list')), /30,000\/ปี · ขาดอายุ/.test(ctx('recent-policy-list'))].join(' | '), '7 ฉบับ | true | true | true');
+        const P2 = await openPage('plan_summary.html');
+        const pc = P2.getCurrent();
+        check(T, 'สรุปแผน: ทุนชีวิตที่มี (ไม่นับฉบับขาดอายุ)', P2.computeSummary(pc).lifeIns.cov, 6900000);
+        const pd = P2.document.createElement('div');
+        pd.innerHTML = P2._pfRenderPolicies(pc);
+        const pq = s => pd.querySelectorAll(s).length, ptx = s => clean((pd.querySelector(s) || {}).textContent);
+        check(T, 'ไฟล์ PDF: ตาราง 18 คอลัมน์ (เพิ่มตัวแทน + เจ็บป่วยระยะสุดท้าย · “รายงวด” แทน “เฉลี่ยต่อเดือน”) · 8 แถว · สีจาง 1', pq('.pf-sum-head th') + ' / ' + pq('.pf-sum-row') + ' / ' + pq('.pf-sum-row.inactive'), '18 / 8 / 1');
+        check(T, 'ไฟล์ PDF: แถวรวมเท่ากับหน้าสรุปกรมธรรม์ (7 ฉบับที่มีผลบังคับ · ทุน 6,900,000 · เบี้ย 267,000 · รายงวดแยกตามงวด)',
+          [/รวม 7 กรมธรรม์ที่มีผลบังคับ/, /6,900,000/, /267,000/, /3,000\s*รายเดือน/, /2,500\s*ราย 3 เดือน/].map(re => re.test(ptx('.pf-sum-total'))).join(' '), 'true true true true true');
+        check(T, 'ไฟล์ PDF: การ์ดจำนวนกรมธรรม์นับเฉพาะที่มีผลบังคับ และบอกจำนวนทั้งหมด',
+          Array.from(pd.querySelectorAll('.pf-kpi')).map(k => clean(k.textContent)).find(t => /จำนวนกรมธรรม์/.test(t)), 'จำนวนกรมธรรม์ 7 ฉบับ มีผลบังคับ · จากทั้งหมด 8 ฉบับ');
+        const TX = await openPage('tax.html');
+        const ins = TX.computeInsurancePremiumsFromPolicies(TX.getCurrentClient().policies);
+        check(T, 'หน้าคำนวณภาษี (ดึงเบี้ยจากกรมธรรม์): ชีวิต 130,000 + 24,000 + 10,000 · สุขภาพ 26,000 + 12,000 · บอกว่าไม่ได้ดึง 2 ฉบับ',
+          ins.lifePrem + ' / ' + ins.healthPrem + ' / ' + /^ไม่ได้ดึงเบี้ย 2 ฉบับ/.test(TX.skippedPremiumNote(ins)), '164000 / 38000 / true');
+
+        /* ── ฟอร์มเพิ่ม/แก้ไข: ช่องเบี้ยรับเป็นต่องวด เก็บเป็นต่อปี ── */
+        const setv = (id, v) => { $(id).value = v; };
+        const mode = k => { setv('p-pay-mode', k); W.onPayModeChange(); };
+        const riderPrem = () => Array.from(D.querySelectorAll('#riders-list .rider-card input[onchange^="updateRiderPremium"]'));
+        W.toggleForm();
+        check(T, 'ฟอร์มเพิ่ม: ค่าเริ่มต้น งวดชำระรายปี · สถานะมีผลบังคับ · ป้ายช่องเบี้ย “ต่อปี”', [$('p-pay-mode').value, $('p-status').value, clean($('p-premium-lbl').textContent)].join(' | '), 'รายปี | มีผลบังคับ | เบี้ยประกัน (ต่อปี)');
+        setv('p-name', 'ทดสอบงวดชำระ'); setv('p-company', 'AIA'); setv('p-number', 'TM-FORM'); setv('p-start', '2026-05-07'); setv('p-pay-main', '20');
+        setv('p-life-cov', '1000000'); setv('p-agent', 'สมหญิง ดูแลดี'); setv('p-terminal', '500000');
+        mode(M);
+        setv('p-premium', '2000'); W.onPremiumInput();
+        check(T, 'ฟอร์มเพิ่ม: เลือกรายเดือน พิมพ์เบี้ย 2,000 → ป้าย “ต่องวด” และบอกยอดต่อปี 24,000', clean($('p-premium-lbl').textContent) + ' | ' + clean($('p-premium-hint').textContent), 'เบี้ยประกัน (ต่องวด) | รายเดือน ปีละ 12 งวด · สัญญาหลักรวม 24,000 บาท/ปี');
+        W.addRider('medical');
+        const rid = D.querySelector('#riders-list .rider-card').dataset.id;
+        riderPrem()[0].value = '1000'; W.updateRiderPremium(rid, riderPrem()[0]);
+        mode(Q);
+        check(T, 'ฟอร์มเพิ่ม: เปลี่ยนเป็นราย 3 เดือน → ตัวเลขถูกแปลง ยอดต่อปีเท่าเดิม (สัญญาหลัก 6,000 · สัญญาเพิ่มเติม 3,000 ต่องวด)', $('p-premium').value + ' | ' + riderPrem()[0].value, '6,000 | 3,000');
+        setv('p-status', LAPSED); W.onPolicyStatusChange();
+        const warnText = clean($('p-status-hint').textContent);
+        setv('p-status', 'มีผลบังคับ'); W.onPolicyStatusChange();
+        check(T, 'ฟอร์มเพิ่ม: เลือกสถานะขาดอายุ → เตือนว่าไม่นับในยอดรวม · กลับเป็นมีผลบังคับ → ไม่มีข้อความ', /^ไม่มีผลบังคับ/.test(warnText) + ' | ' + clean($('p-status-hint').textContent), 'true | ');
+        W.addPolicy();
+        const saved = (W.getCurrentClient().policies || []).find(p => p.number === 'TM-FORM') || {};
+        check(T, 'ฟอร์มเพิ่ม → บันทึก: เบี้ยเก็บเป็นต่อปี (สัญญาหลัก 24,000 · สัญญาเพิ่มเติม 12,000) พร้อมงวดชำระ สถานะ ตัวแทน และเจ็บป่วยระยะสุดท้าย',
+          [saved.premium, ((saved.riders || [])[0] || {}).premium, saved.payMode, saved.status, saved.agent, saved.terminalAmount].join(' | '), '24000 | 12000 | ราย 3 เดือน | มีผลบังคับ | สมหญิง ดูแลดี | 500000');
+        W.openPolicyFormForEdit(0);
+        check(T, 'ฟอร์มแก้ไข (กรมธรรม์เดิม 50,000 ต่อปี): เปิดมาเป็นรายปี 50,000', $('p-pay-mode').value + ' | ' + $('p-premium').value, 'รายปี | 50,000');
+        mode(M);
+        check(T, 'ฟอร์มแก้ไข: เปลี่ยนเป็นรายเดือน → 50,000 ÷ 12 = 4,166.67 · สัญญาเพิ่มเติม 18,000 → 1,500 · 8,000 → 666.67', $('p-premium').value + ' | ' + riderPrem().map(e => e.value).join(' | '), '4,166.67 | 1,500 | 666.67');
+        W.addPolicy();
+        const edited = W.getCurrentClient().policies[0];
+        check(T, 'ฟอร์มแก้ไข → บันทึกโดยไม่ได้พิมพ์เบี้ยใหม่: ยอดต่อปีไม่เพี้ยนจากการปัดเศษ (50,000 · 18,000 · 8,000 ไม่ใช่ 50,000.04)',
+          [edited.premium, edited.riders[0].premium, edited.riders[1].premium, edited.payMode].join(' | '), '50000 | 18000 | 8000 | รายเดือน');
+        check(T, 'หลังบันทึก: แถวของกรมธรรม์นี้ขึ้นเบี้ยรายงวด 76,000 ÷ 12 และยอดต่อปีเท่าเดิม', (() => { const r = W.buildPolicySummary(W.getCurrentClient().policies, c, DAY).rows[0]; return Math.round(r.premInst * 100) / 100 + ' ' + r.premMode + ' ' + r.premYear; })(), '6333.33 รายเดือน 76000');
+        W.openPolicyFormForEdit(0);
+        const reopened = $('p-pay-mode').value + ' ' + $('p-premium').value;
+        mode(Y);
+        check(T, 'ฟอร์มแก้ไข: เปิดอีกครั้งยังเป็นรายเดือน 4,166.67 · เปลี่ยนกลับเป็นรายปี → 50,000', reopened + ' | ' + $('p-premium').value, 'รายเดือน 4,166.67 | 50,000');
+        mode(ONE);
+        check(T, 'ฟอร์ม: ชำระครั้งเดียว → ป้าย “ครั้งเดียว” และบอกว่าไม่นับเป็นเบี้ยต่อปี', clean($('p-premium-lbl').textContent) + ' | ' + clean($('p-premium-hint').textContent), 'เบี้ยประกัน (ครั้งเดียว) | ชำระครั้งเดียว — ไม่นับเป็นเบี้ยต่อปี');
+        setv('p-type', 'PA'); W.onPolicyTypeChange();
+        const paHidden = $('p-terminal').closest('.pf-row').style.display;
+        W.toggleForm();                                            /* ปิดโดยไม่บันทึก */
+        check(T, 'ฟอร์ม: ประเภท PA ซ่อนช่องเจ็บป่วยระยะสุดท้าย · ปิดฟอร์มแล้วค่ากลับเป็นค่าเริ่มต้น (รายปี · มีผลบังคับ · ช่องเบี้ยว่าง)',
+          [paHidden, $('p-terminal').closest('.pf-row').style.display, $('p-pay-mode').value, $('p-status').value, $('p-premium').value, $('p-premium').dataset.year || '', $('p-agent').value].join('|'), 'none||รายปี|มีผลบังคับ|||');
+        check(T, 'ปิดฟอร์มโดยไม่บันทึก: กรมธรรม์ไม่ถูกแก้ (ยังเป็นรายเดือน ประเภทเดิม)', W.getCurrentClient().policies[0].payMode + ' ' + W.getCurrentClient().policies[0].type, 'รายเดือน ตลอดชีพ');
+      } finally {
+        patchMock(c => { c.policies = JSON.parse(snapshot); });
+        const us = readUsers(), u = currentUser(us);
+        if (u && u.data && Array.isArray(u.data.activities)) {
+          u.data.activities = u.data.activities.filter(a => !(a && /^(เพิ่มกรมธรรม์ ทดสอบงวดชำระ|แก้ไขกรมธรรม์ ตลอดชีพ 20\/99) \(ทดสอบ\)$/.test(a.title || '')));
+          writeUsers(us);
+        }
+      }
+      const back = await openPage('policies.html');
+      check(T, 'จบกลุ่ม: ลูกค้าจำลองกลับเป็นกรมธรรม์ 4 ฉบับเดิม ตาราง 17 คอลัมน์', back.getCurrentClient().policies.length + ' / ' + back.document.querySelectorAll('.sum-head th').length, '4 / 17');
+    });
+
+    /* ชำระครบแล้ว — ครบระยะเวลาชำระเบี้ยของสัญญาหลัก: ยังคุ้มครอง (นับทุนตามเดิม) · เบี้ยสัญญาหลักของฉบับนั้นไม่นับในยอดรวมของทุกหน้า
+       เบี้ยสัญญาเพิ่มเติมยังนับต่อจนถึงอายุในช่อง “ชำระเบี้ยถึงอายุ” ของแต่ละตัว (ไม่ได้กรอก = นับ) — calc.js หมวด 4a
+       ลูกค้าจำลอง: ย้อนวันเริ่มของฉบับแรก “ตลอดชีพ 20/99” เป็น 1 พ.ย. 2549 → งวดสุดท้าย 1 พ.ย. 2568 → ชำระครบแล้วตั้งแต่ 2 พ.ย. 2568
+       ยอดที่ออกจากเบี้ยรวม = สัญญาหลัก 50,000 (221,000 → 171,000 · เฉพาะสัญญาหลัก 195,000 → 145,000) · สัญญาเพิ่มเติม 26,000 ยังนับ */
+    await group('ชำระครบแล้ว (ไม่นับเบี้ย)', async () => {
+      const T = 'ชำระครบแล้ว (ไม่นับเบี้ย)';
+      let W = await openPage('policies.html');
+      const C = W.CALC, DAY = '2026-11-20';
+      const M = 'รายเดือน', ONE = 'ชำระครั้งเดียว', LAPSED = 'ขาดอายุ', HOLIDAY = 'หยุดพักชำระเบี้ย';
+      const clean = s => String(s || '').replace(/\s+/g, ' ').trim();
+      const PU = { name: 'P', type: 'ตลอดชีพ', start: '2006-11-01', end: '2085-11-01', lifeCoverage: 2000000, premium: 50000, payYearsMain: 20,
+        riders: [{ type: 'medical', premium: 18000, perVisit: 500000 }, { type: 'critical', premium: 8000, ciSevere: 1000000 }] };
+      const alt = x => Object.assign({}, PU, x);
+
+      /* ── สูตรกลาง ── */
+      check(T, 'ชำระ 20 ปี เริ่ม 1 พ.ย. 2549: วันครบกำหนดงวดสุดท้าย (1 พ.ย. 2568) ยังไม่ถือว่าครบ · วันถัดไปเป็นต้นไปถือว่าชำระครบแล้ว',
+        [C.premiumPaidUp(PU, '2025-11-01'), C.premiumPaidUp(PU, '2025-11-02'), C.premiumPaidUp(PU, DAY)].join(' '), 'false true true');
+      check(T, 'ไม่ถือว่าชำระครบ: ไม่ได้กรอกระยะเวลาชำระเบี้ย (แม้เลยวันครบสัญญา) · ไม่ได้กรอกวันเริ่ม · ชำระครั้งเดียว · เริ่มปี 2559 (ยังไม่ครบ 20 ปี)',
+        [alt({ payYearsMain: 0, end: '2020-11-01' }), alt({ start: '' }), alt({ payMode: ONE }), alt({ start: '2016-11-01' })].map(p => C.premiumPaidUp(p, DAY)).join(' '), 'false false false false');
+      check(T, 'รายเดือน ชำระ 10 ปี เริ่ม 15 ธ.ค. 2559: งวดสุดท้าย 15 พ.ย. 2569 → ชำระครบแล้วตั้งแต่ 16 พ.ย. 2569',
+        ['2026-11-15', '2026-11-16'].map(d => C.premiumPaidUp({ start: '2016-12-15', payYearsMain: 10, payMode: M, premium: 12000 }, d)).join(' '), 'false true');
+      check(T, 'เบี้ยสัญญาหลักที่นับ: ชำระครบแล้ว 0 · ฉบับเดียวกัน ณ วันงวดสุดท้าย 50,000 · หยุดพักชำระเบี้ยที่ครบแล้ว 0 · ขาดอายุ 0',
+        [C.premiumYear(PU, DAY), C.premiumYear(PU, '2025-11-01'), C.premiumYear(alt({ status: HOLIDAY }), DAY), C.premiumYear(alt({ status: LAPSED }), DAY)].join(' '), '0 50000 0 0');
+      check(T, 'ไม่ส่งวันที่ = ใช้วันนี้: ฉบับที่ชำระครบแล้วไม่นับเบี้ย', C.premiumYear(PU) + ' ' + C.premiumCounts(PU) + ' ' + C.premiumPaidUp(PU), '0 false true');
+      const pp = C.policyPremiums([PU, { name: 'Q', type: 'ตลอดชีพ', premium: 10000, start: '2020-01-01', payYearsMain: 20 }], DAY);
+      check(T, 'เบี้ยเพื่อลดหย่อน: ฉบับที่ชำระครบแล้วไม่นับเบี้ยสัญญาหลัก แต่ยังนับเบี้ยสัญญาเพิ่มเติม — ชีวิต 10,000 (อีกฉบับ) · สุขภาพ 26,000 · รวม 36,000',
+        pp.life + ' / ' + pp.health + ' / ' + pp.total, '10000 / 26000 / 36000');
+      check(T, 'เบี้ยเพื่อลดหย่อน: บอกเหตุ “paidup” · ยอดที่ไม่ได้นับ 50,000 (สัญญาหลัก) · เหตุผลบอกว่านับเฉพาะสัญญาเพิ่มเติม และให้กรอกเองถ้างวดสุดท้ายอยู่ในปีภาษีนี้',
+        pp.byPolicy.map(d => d.skipped || '-').join(' ') + ' | ' + pp.skipped.map(s => s.name + ' ' + s.amount).join(',') + ' | ' + /^สัญญาหลักชำระเบี้ยครบแล้ว นับเฉพาะเบี้ยสัญญาเพิ่มเติม.*ให้กรอกเบี้ยเอง/.test((pp.skipped[0] || {}).reason || ''), 'paidup - | P 50000 | true');
+      check(T, 'เบี้ยเพื่อลดหย่อน: ฉบับเดียวกัน ณ วันงวดสุดท้าย (1 พ.ย. 2568) ยังนับตามเดิม — ชีวิต 50,000 · สุขภาพ 26,000',
+        (() => { const a = C.policyPremiums([PU], '2025-11-01'); return a.life + ' / ' + a.health + ' / ' + (a.byPolicy[0].skipped || '-'); })(), '50000 / 26000 / -');
+      check(T, 'ชำระครบแล้วและไม่มีสัญญาเพิ่มเติม: ไม่นับทั้งฉบับ — เหตุผลเดิม “ชำระเบี้ยครบแล้ว ไม่นับเป็นเบี้ยต่อปี” · ยอดที่ไม่ได้นับ 50,000',
+        (() => { const a = C.policyPremiums([alt({ riders: [] })], DAY); return a.total + ' | ' + a.skipped.map(s => s.amount + ' ' + /^ชำระเบี้ยครบแล้ว ไม่นับเป็นเบี้ยต่อปี/.test(s.reason)).join(','); })(), '0 | 50000 true');
+
+      /* ── สัญญาเพิ่มเติมของฉบับที่ชำระครบแล้ว: นับต่อจนถึง “ชำระเบี้ยถึงอายุ” ของแต่ละตัว (เทียบวันเกิดลูกค้า) ──
+         เกิด 10 มี.ค. 2509 · ชำระเบี้ยถึงอายุ 60 · กรมธรรม์ครบรอบ 1 พ.ย. → งวด 1 พ.ย. 2569 (อายุ 60) ยังชำระ · หยุดตั้งแต่งวด 1 พ.ย. 2570 (อายุ 61) */
+      const DOB = '1966-03-10';
+      const R60 = { type: 'medical', premium: 18000, perVisit: 500000, payToAge: 60 }, R80 = { type: 'critical', premium: 8000, ciSevere: 1000000, payToAge: 80 };
+      const PA2 = alt({ riders: [R60, R80] });
+      check(T, 'วันหยุดชำระของสัญญาเพิ่มเติม: ครบรอบกรมธรรม์แรกหลังอายุเกิน 60 = 1 พ.ย. 2570 · กรมธรรม์ครบรอบ 1 ก.พ. = 1 ก.พ. 2571 · ถึงอายุ 80 = 1 พ.ย. 2590',
+        [C.riderPayStop(PA2, R60, DOB), C.riderPayStop(alt({ start: '2006-02-01' }), R60, { dob: DOB }), C.riderPayStop(PA2, R80, DOB)].join(' '), '2027-11-01 2028-02-01 2047-11-01');
+      check(T, 'วันหยุดชำระบอกไม่ได้ (ถือว่ายังชำระ): ไม่ได้กรอกอายุ · ไม่รู้วันเกิด · ไม่มีวันเริ่มกรมธรรม์',
+        [C.riderPayStop(PA2, { premium: 1 }, DOB), C.riderPayStop(PA2, R60, ''), C.riderPayStop(alt({ start: '' }), R60, DOB)].map(v => v || '-').join(' ') +
+        ' | ' + [C.riderPaying(PA2, { premium: 1 }, DAY, DOB), C.riderPaying(PA2, R60, DAY, null)].join(' '), '- - - | true true');
+      check(T, 'สัญญาเพิ่มเติมถึงอายุ 60: วันงวด 1 พ.ย. 2569 ยังต้องชำระ · วันถัดไปไม่มีงวดที่ต้องชำระแล้ว · ถึงอายุ 80 ยังชำระ',
+        [C.riderPaying(PA2, R60, '2026-11-01', DOB), C.riderPaying(PA2, R60, '2026-11-02', DOB), C.riderPaying(PA2, R80, DAY, DOB)].join(' '), 'true false true');
+      const at = C.premiumBreakdownAt(PA2, DAY, DOB);
+      check(T, 'ชำระครบแล้ว + สัญญาเพิ่มเติมตัวหนึ่งเลยอายุชำระเบี้ย: นับเฉพาะตัวที่ยังชำระ (สุขภาพ 8,000) · ไม่นับ 68,000 = สัญญาหลัก 50,000 + สัญญาเพิ่มเติม 18,000',
+        [at.why, at.life, at.health, at.total, at.off, at.offMain, at.offRiders].join(' | '), 'paidup | 0 | 8000 | 8000 | 68000 | 50000 | 18000');
+      check(T, 'ไม่รู้วันเกิด: สัญญาเพิ่มเติมของฉบับที่ชำระครบแล้วนับทุกตัว (26,000) · สัญญาเพิ่มเติมที่นับ = 2 ตัว',
+        C.premiumBreakdownAt(PA2, DAY).total + ' / ' + C.ridersCounted(PA2, DAY).length + ' / ' + C.ridersCounted(PA2, DAY, DOB).map(r => r.premium).join(','), '26000 / 2 / 8000');
+      check(T, 'สัญญาหลักยังชำระอยู่ (เริ่มปี 2559): สัญญาเพิ่มเติมนับทุกตัวตามเดิม แม้เลยอายุชำระเบี้ย — รวม 76,000 · ไม่มีเหตุที่ไม่นับ',
+        (() => { const a = C.premiumBreakdownAt(alt({ start: '2016-11-01', riders: [R60, R80] }), DAY, DOB); return [a.total, a.why || '-', a.off].join(' | '); })(), '76000 | - | 0');
+      check(T, 'ไม่มีผลบังคับ / ชำระครั้งเดียว: ไม่นับสัญญาเพิ่มเติมสักตัว',
+        [alt({ status: LAPSED }), alt({ payMode: ONE })].map(p => C.ridersCounted(p, DAY, DOB).length + '/' + C.premiumBreakdownAt(p, DAY, DOB).total + '/' + C.premiumBreakdownAt(p, DAY, DOB).why).join(' '), '0/0/status 0/0/single');
+      check(T, 'กรมธรรม์รุ่นเก่า (สัญญาเพิ่มเติมแบบช่องเดี่ยว) ที่ชำระครบแล้ว: เบี้ยสัญญาเพิ่มเติมยังนับ — สุขภาพ 5,000 · ไม่นับลดหย่อน 2,000 · รวม 7,000',
+        (() => { const a = C.premiumBreakdownAt({ type: 'ตลอดชีพ', start: '2000-01-01', payYearsMain: 20, premium: 30000, riderHealthPrem: 5000, riderIncomePrem: 2000 }, DAY, DOB); return [a.life, a.health, a.excluded, a.total, a.off].join(' | '); })(), '0 | 5000 | 2000 | 7000 | 30000');
+      check(T, 'ยอดที่บริษัทรับรองเป็นสุขภาพของฉบับที่ชำระครบแล้ว: ใช้ได้ไม่เกินเบี้ยกลุ่มไม่นับที่ยังชำระ (อุบัติเหตุ 3,000 รับรอง 1,000 → สุขภาพ 1,000 · ไม่นับ 2,000) · ไม่มีสัญญาเพิ่มเติม = 0',
+        (() => { const a = C.premiumBreakdownAt(alt({ riders: [{ type: 'accident', premium: 3000 }], taxCertHealth: 1000 }), DAY, DOB), b = C.premiumBreakdownAt(alt({ type: 'PA', riders: [], taxCertHealth: 2000 }), DAY, DOB); return [a.health, a.excluded, a.total, b.health, b.total].join(' | '); })(), '1000 | 2000 | 3000 | 0 | 0');
+      check(T, 'ความคุ้มครองของฉบับที่ชำระครบแล้วยังนับตามเดิม (ทุนชีวิต 2,000,000 · โรคร้ายแรงจากสัญญาเพิ่มเติม 1,000,000)',
+        C.legacyCover({ policies: [PU] }).cover + ' / ' + C.healthFromPolicies({ policies: [PU] }).ciSevere, '2000000 / 1000000');
+
+      /* ── ข้อมูลของตารางสรุป (วันอ้างอิงคงที่) ── */
+      const c0 = W.getCurrentClient();
+      const snapshot = JSON.stringify(c0.policies);               /* คืนกรมธรรม์ของลูกค้าจำลองเมื่อจบกลุ่มนี้ */
+      const list = JSON.parse(snapshot); list[0].start = '2006-11-01';
+      const m = W.buildPolicySummary(list, c0, DAY);
+      check(T, 'ตาราง: แถว 1 ขึ้น “ชำระครบแล้ว” · ติดธงชำระครบ · ไม่ใช่แถวที่ไม่มีผลบังคับ · เบี้ยของแถว 76,000 = นับ 26,000 (สัญญาเพิ่มเติม) + ไม่นับ 50,000 (สัญญาหลัก)',
+        [m.rows[0].due, m.rows[0].paidUp, m.rows[0].counted, m.rows[0].inactive, m.rows[0].premYear, m.rows[0].premCount, m.rows[0].premOff].join(' | '), 'ชำระครบแล้ว | true | true | false | 76000 | 26000 | 50000');
+      check(T, 'ตาราง: อีก 3 แถวยังนับเบี้ยตามเดิมทั้งแถว (ไม่มียอดที่ไม่นับ)', m.rows.slice(1).map(r => r.paidUp + '/' + r.counted + '/' + (r.premCount === r.premYear) + '/' + r.premOff).join(' '), 'false/true/true/0 false/true/true/0 false/true/true/0');
+      check(T, 'แถวรวม: เบี้ยต่อปี 221,000 − 50,000 = 171,000 · เฉลี่ยต่อเดือน 14,250', m.total.premYear + ' / ' + Math.round(m.total.premMonth * 100) / 100, '171000 / 14250');
+      check(T, 'แถวรวม: ยังนับ 4 กรมธรรม์ และทุนประกัน / ค่ารักษา / CI ของฉบับที่ชำระครบแล้วตามเดิม',
+        [m.activeCount, m.inactiveCount, m.paidUpCount, m.total.cov.life, m.total.cov.med, m.total.cov.ci].join(' | '), '4 | 0 | 1 | 5000000 | 500000 | 1000000');
+      check(T, 'แถวรวม: เบี้ยต่อปีเท่ากับสูตรเบี้ยเพื่อลดหย่อน (CALC.policyPremiums) ณ วันเดียวกัน', m.total.premYear, C.policyPremiums(list, DAY, c0).total);
+      check(T, 'บรรทัดสรุป: เบี้ยรวมประมาณ 171,000', m.statsLine, 'กรมธรรม์ 4 ฉบับ · บริษัท AIA · เบี้ยรวมประมาณ 171,000 บาท/ปี · ข้อมูล ณ วันที่ 20 พฤศจิกายน 2569');
+      check(T, 'ตาราง ณ 31 ต.ค. 2568 (ก่อนงวดสุดท้าย): ฉบับเดียวกันยังนับเบี้ย → รวม 221,000 · ครบกำหนดชำระ 1/11/68',
+        (() => { const e = W.buildPolicySummary(list, c0, '2025-10-31'); return e.total.premYear + ' / ' + e.paidUpCount + ' / ' + e.rows[0].due; })(), '221000 / 0 / 1/11/68');
+      /* ตารางใช้วันเกิดของลูกค้า: สัญญาเพิ่มเติมที่เลย “ชำระเบี้ยถึงอายุ” ของฉบับที่ชำระครบแล้วไม่นับ (ลูกค้าเกิด 10 มี.ค. 2509 · H&S ถึงอายุ 60) */
+      const listAge = JSON.parse(snapshot); listAge[0].start = '2006-11-01'; listAge[0].riders[0].payToAge = 60; listAge[0].riders[1].payToAge = 80;
+      const cAge = Object.assign({}, c0, { dob: DOB });
+      const ma = W.buildPolicySummary(listAge, cAge, DAY);
+      check(T, 'ตาราง (ลูกค้าเกิดปี 2509 · H&S ชำระถึงอายุ 60): แถว 1 นับเฉพาะ CI 8,000 · ไม่นับ 68,000 · แถวรวม 153,000 = สูตรเบี้ยเพื่อลดหย่อนของลูกค้าคนเดียวกัน',
+        [ma.rows[0].premCount, ma.rows[0].premOff, ma.total.premYear, C.policyPremiums(listAge, DAY, cAge).total, ma.paidUpCount].join(' | '), '8000 | 68000 | 153000 | 153000 | 1');
+      check(T, 'ตารางเดียวกัน ณ 1 พ.ย. 2569 (วันงวดของอายุ 60): H&S ยังนับ → แถว 1 นับ 26,000 · รวม 171,000',
+        (() => { const e = W.buildPolicySummary(listAge, cAge, '2026-11-01'); return e.rows[0].premCount + ' | ' + e.total.premYear; })(), '26000 | 171000');
+      const mm = W.buildPolicySummary([
+        { name: 'ครบแล้ว', company: 'AIA', type: 'ตลอดชีพ', start: '2016-12-15', payYearsMain: 10, payMode: M, premium: 12000, lifeCoverage: 500000 },
+        { name: 'ยังชำระ', company: 'AIA', type: 'ตลอดชีพ', start: '2026-05-07', payYearsMain: 20, payMode: M, premium: 24000, lifeCoverage: 1000000 }], c0, DAY);
+      check(T, 'รายเดือนที่ชำระครบแล้ว (ไม่มีสัญญาเพิ่มเติม): แถวยังแสดงเบี้ยต่องวด 1,000 · ยอดรวมรายงวดและต่อปีนับเฉพาะฉบับที่ยังชำระ (2,000 รายเดือน · 24,000) · ทุนรวมนับทั้งสองฉบับ',
+        [mm.rows[0].paidUp, mm.rows[0].premInst, mm.rows[0].premCount, mm.total.premInst.map(g => g.mode + ' ' + g.amount).join(','), mm.total.premYear, mm.total.cov.life].join(' | '), 'true | 1000 | 0 | รายเดือน 2000 | 24000 | 1500000');
+      const mr = W.buildPolicySummary([
+        { name: 'ครบแล้ว', company: 'AIA', type: 'ตลอดชีพ', start: '2016-12-15', payYearsMain: 10, payMode: M, premium: 12000, lifeCoverage: 500000, riders: [{ type: 'medical', premium: 6000, perVisit: 100000 }] },
+        { name: 'ยังชำระ', company: 'AIA', type: 'ตลอดชีพ', start: '2026-05-07', payYearsMain: 20, payMode: M, premium: 24000, lifeCoverage: 1000000 }], c0, DAY);
+      check(T, 'รายเดือนที่ชำระครบแล้ว + สัญญาเพิ่มเติม 6,000/ปี: งวดละ 1,500 ทั้งแถว · นับงวดละ 500 (6,000/ปี) · ไม่นับ 12,000 · รวม 2,500 รายเดือน · 30,000/ปี',
+        [mr.rows[0].premInst, mr.rows[0].premCountInst, mr.rows[0].premCount, mr.rows[0].premOff, mr.total.premInst.map(g => g.mode + ' ' + g.amount).join(','), mr.total.premYear].join(' | '), '1500 | 500 | 6000 | 12000 | รายเดือน 2500 | 30000');
+
+      try {
+        /* ── บันทึกลงลูกค้าจำลอง (ฉบับแรกเริ่มปี 2549) แล้วเปิดแต่ละหน้าใหม่ — บนหน้าจอใช้ “วันนี้” ── */
+        patchMock(c => { c.policies[0].start = '2006-11-01'; });
+        W = await openPage('policies.html');
+        const D = W.document, $ = id => D.getElementById(id), q = s => D.querySelectorAll(s).length;
+        const tx = s => clean((D.querySelector(s) || {}).textContent);
+        const c = W.getCurrentClient();
+        check(T, 'สรุปกรมธรรม์ (หัวหน้า): ยังนับ 4 ฉบับ · ความคุ้มครอง 6,000,000 เท่าเดิม · เบี้ยสัญญาหลัก 195,000 − 50,000 = 145,000',
+          [tx('#dhs-count'), /6,000,000/.test(tx('#dhs-coverage')), /145,000/.test(tx('#dhs-premium')), /195,000/.test(tx('#dhs-premium'))].join(' | '), '4 ฉบับ | true | true | false');
+        const row1 = D.querySelector('#policy-tbody .sum-row');
+        const premCell = Array.from(row1.querySelectorAll('td')).find(td => /ไม่นับ/.test(td.textContent));
+        check(T, 'บนจอ: แถว 1 ไม่เป็นสีจางทั้งแถว · ช่องเบี้ยฯ (รายปี) แสดงยอดที่นับ 26,000 + “สุทธิ” + บรรทัดสีจาง “ชำระครบ 50,000 ไม่นับ” (สีจางเฉพาะบรรทัดนั้น)',
+          [row1.classList.contains('inactive'), premCell ? clean(premCell.textContent) : 'ไม่พบ', premCell ? clean((premCell.querySelector('.sum-off') || {}).textContent) : '', q('#policy-tbody .sum-off')].join(' | '),
+          'false | 26,000สุทธิ 19,750ชำระครบ 50,000 ไม่นับ | ชำระครบ 50,000 ไม่นับ | 1');
+        check(T, 'บนจอ: ช่องเฉลี่ยต่อเดือนของแถว 1 = 26,000 ÷ 12 = 2,167 (ไม่ใช่ 6,333 ของเบี้ยทั้งแถว)',
+          (() => { const tds = Array.from(row1.querySelectorAll('td')); return clean(tds[tds.indexOf(premCell) - 1].textContent); })(), '2,167');
+        check(T, 'บนจอ: แถวรวมยังขึ้น “รวม 4 กรมธรรม์” · เบี้ยรวม 171,000 (ไม่ใช่ 221,000 หรือ 145,000) · ทุนประกันรวม 5,000,000 เท่าเดิม',
+          [/รวม 4 กรมธรรม์/, /171,000/, /5,000,000/].map(re => re.test(tx('#totals-row'))).join(' ') + ' ' + /221,000|145,000/.test(tx('#totals-row')), 'true true true false');
+        const b = W.computePolicyTaxBreakdown(c.policies, c);
+        check(T, 'ลดหย่อนภาษีของกรมธรรม์: สุขภาพ 25,000 (เบี้ยสัญญาเพิ่มเติม 26,000 ติดเพดาน) · ชีวิต 75,000 · บำนาญ 60,000 (ไม่ต้องเติมสิทธิ์ชีวิต) · รวมกองทุน 380,000 · เบี้ยรวม 171,000',
+          [b.healthDeduct, b.lifeDeduct, b.annuityToLife, b.annuityDeduct, b.totalDeduct, b.totalPremium].join(' | '), '25000 | 75000 | 0 | 60000 | 380000 | 171000');
+        check(T, 'บนจอ: “สุทธิ” ในแถวรวม = 171,000 − ภาษีที่ประหยัดได้ (ลดหย่อนประกัน 160,000 × 25% = 40,000)', /สุทธิ 131,000/.test(tx('#totals-row')), true);
+        check(T, 'บนจอ: บรรทัดสรุปขึ้นเบี้ยรวม 171,000 · หมายเหตุใต้ตารางบอกเรื่องเบี้ยสัญญาหลักที่ชำระครบแล้ว และเบี้ยสัญญาเพิ่มเติมยังนับ',
+          /เบี้ยรวมประมาณ 171,000 บาท\/ปี/.test(tx('.sum-sub')) + ' ' + /เบี้ยสัญญาหลักที่ชำระครบแล้วแสดงเป็นสีจาง ไม่นับในเบี้ยรวม \(เบี้ยสัญญาเพิ่มเติมยังนับ/.test(tx('.sum-foot')), 'true true');
+        check(T, 'บนจอ (การ์ดจอแคบ): ฉบับแรกขึ้นเบี้ยที่นับ 26,000 /ปี (เฉลี่ย 2,167) + บรรทัด “ชำระครบแล้ว 50,000 /ปี · ไม่นับในยอดรวม” · การ์ดรวมขึ้นเบี้ยรวมต่อปี 171,000',
+          [/เบี้ย 26,000 \/ปี เฉลี่ย 2,167 \/เดือน/, /ชำระครบแล้ว 50,000 \/ปี · ไม่นับในยอดรวม/].map(re => re.test(tx('.sum-cards .sum-card .sum-card-foot'))).join(' ') + ' ' + /เบี้ยรวมต่อปี\s*171,000/.test(tx('.sum-card-total')), 'true true true');
+        W.openDetail(0);
+        const badges = clean($('md-badges').textContent);
+        check(T, 'หน้าต่างรายละเอียด: ป้าย “สัญญาหลักชำระเบี้ยครบแล้ว · ไม่นับเบี้ยสัญญาหลัก” คู่กับ “ยังมีผลบังคับ” · มีป้ายลดหย่อนภาษี (จากเบี้ยสัญญาเพิ่มเติม) · ช่องครบกำหนดชำระ “ชำระครบแล้ว”',
+          [/สัญญาหลักชำระเบี้ยครบแล้ว · ไม่นับเบี้ยสัญญาหลัก/.test(badges), /ยังมีผลบังคับ/.test(badges), /ลดหย่อนภาษีได้/.test(badges), clean($('md-due').textContent)].join(' | '), 'true | true | true | ชำระครบแล้ว');
+        check(T, 'หน้าต่างรายละเอียด: ไม่แสดงยอดลดหย่อนของเบี้ยสัญญาหลักที่ชำระครบแล้ว · ยังแสดงเบี้ยเดิม (50,000) และทุนประกัน (2,000,000) ของกรมธรรม์ · บรรทัดเบี้ยของสัญญาเพิ่มเติมไม่มีคำว่าไม่นับ',
+          [clean($('md-taxdeduct').textContent), clean($('md-taxsave').textContent), /50,000/.test(clean($('md-premium').textContent)), /2,000,000/.test(clean($('md-coverage').textContent)), /ไม่นับ/.test($('md-riders-grid').textContent)].join(' | '), '— | — | true | true | false');
+        W.openDetail(1);
+        check(T, 'หน้าต่างรายละเอียด (ฉบับที่ยังชำระอยู่): ไม่มีป้ายชำระครบ · ยังแสดงยอดลดหย่อน 80,000',
+          /ชำระเบี้ยครบแล้ว/.test($('md-badges').textContent) + ' | ' + /80,000/.test(clean($('md-taxdeduct').textContent)), 'false | true');
+        W.closeDetail();
+        const pds = tx('#policy-detail-summary');
+        check(T, 'การ์ดสรุปประกัน: เบี้ยสัญญาหลักรวม 145,000 · เบี้ยสัญญาเพิ่มเติมรวม 26,000 (ของฉบับที่ชำระครบแล้วยังนับ) · รายฉบับบอก “สัญญาหลักชำระครบแล้ว … เบี้ยสัญญาเพิ่มเติมยังนับ 26,000”',
+          [/เบี้ยฯสัญญาหลักรวม\s*145,000/, /เบี้ยฯสัญญาเพิ่มเติมรวม\s*26,000/, /การชำระเบี้ย\s*สัญญาหลักชำระครบแล้ว \(ไม่นับเบี้ยสัญญาหลักในยอดรวม · เบี้ยสัญญาเพิ่มเติมยังนับ 26,000\)/, /เลยอายุชำระเบี้ยแล้ว/].map(re => re.test(pds)).join(' '), 'true true true false');
+        check(T, 'สรุปต้นทุนประกัน: เบี้ยรายปี 171,000 จาก 4 กรมธรรม์ (ไม่ใช่ 221,000)',
+          /171,000/.test(tx('#cost-grid')) + ' ' + /4 กรมธรรม์/.test(tx('#cost-grid')) + ' ' + /221,000/.test(tx('#cost-grid')), 'true true false');
+        const have = W.coverageHaveByType(c.policies);
+        check(T, 'กราฟใยแมงมุม / ช่องโหว่: ความคุ้มครองของฉบับที่ชำระครบแล้วยังนับ (โรคร้ายแรง 1,000,000)', have['โรคร้ายแรง'], 1000000);
+
+        /* ── หน้าอื่นใช้กติกาเดียวกัน ── */
+        const DB = await openPage('dashboard.html');
+        const dtx = id => clean((DB.document.getElementById(id) || {}).textContent);
+        check(T, 'หน้าแรก: ยังนับ 4 ฉบับ · ความคุ้มครอง 6,000,000 · เบี้ยรายปี (เฉพาะสัญญาหลัก) 145,000',
+          [dtx('stat-policies'), /6,000,000/.test(dtx('stat-coverage')), /145,000/.test(dtx('stat-premium'))].join(' | '), '4 ฉบับ | true | true');
+        const LI = await openPage('life-insurance.html');
+        check(T, 'หน้าประกันชีวิต: ทุนชีวิตที่มียังนับฉบับที่ชำระครบแล้ว (2M + 3M)', LI.getCurrentLifeCoverage(), 5000000);
+        const HI = await openPage('health-insurance.html');
+        const hv = HI.computeMedicalCoverageFromPolicies(HI.getCurrent());
+        check(T, 'หน้าประกันสุขภาพ: ความคุ้มครองจากสัญญาเพิ่มเติมของฉบับที่ชำระครบแล้วยังนับ (ค่ารักษา 500,000 · โรคร้ายแรง 1,000,000)', hv.perVisit + ' / ' + hv.ciSevere, '500000 / 1000000');
+        const CL = await openPage('clients.html');
+        const ctx = id => clean((CL.document.getElementById(id) || {}).textContent);
+        check(T, 'หน้าลูกค้า: 4 ฉบับ · เบี้ย (เฉพาะสัญญาหลัก) 145,000 · รายการล่าสุดบอก “ชำระครบแล้ว” ที่ฉบับแรก',
+          [ctx('p-stat-pol'), /145,000/.test(ctx('p-stat-prem')), /50,000\/ปี · ชำระครบแล้ว/.test(ctx('recent-policy-list'))].join(' | '), '4 ฉบับ | true | true');
+        const P2 = await openPage('plan_summary.html');
+        const pc = P2.getCurrent();
+        check(T, 'สรุปแผน: ทุนชีวิตที่มียังนับฉบับที่ชำระครบแล้ว', P2.computeSummary(pc).lifeIns.cov, 5000000);
+        const pd = P2.document.createElement('div');
+        pd.innerHTML = P2._pfRenderPolicies(pc);
+        const ptx = s => clean((pd.querySelector(s) || {}).textContent);
+        const kpi = re => Array.from(pd.querySelectorAll('.pf-kpi')).map(k => clean(k.textContent)).find(t => re.test(t)) || '';
+        const prow = pd.querySelector('.pf-sum-row');
+        check(T, 'ไฟล์ PDF: แถว 1 ไม่เป็นสีจางทั้งแถว · ช่องเฉลี่ยต่อเดือน 2,167 · เบี้ยฯ (รายปี) 26,000 + บรรทัดสีจาง “ชำระครบ 50,000 ไม่นับ” (สีจางเฉพาะบรรทัดนั้น)',
+          prow.classList.contains('inactive') + ' | ' + Array.from(prow.querySelectorAll('td')).slice(-2).map(e => clean(e.textContent)).join(' , ') + ' | ' + Array.from(prow.querySelectorAll('.pf-sum-off')).map(e => clean(e.textContent)).join(' , '),
+          'false | 2,167 , 26,000ชำระครบ 50,000 ไม่นับ | ชำระครบ 50,000 ไม่นับ');
+        check(T, 'ไฟล์ PDF: แถวรวมเท่ากับหน้าสรุปกรมธรรม์ (รวม 4 กรมธรรม์ · ทุน 5,000,000 · เบี้ย 171,000 ไม่ใช่ 221,000)',
+          [/รวม 4 กรมธรรม์/, /5,000,000/, /171,000/].map(re => re.test(ptx('.pf-sum-total'))).join(' ') + ' ' + /221,000/.test(ptx('.pf-sum-total')), 'true true true false');
+        check(T, 'ไฟล์ PDF: การ์ด “เบี้ยรวม/ปี” 171,000 · “เบี้ย/รายได้” 171,000 ÷ 1,200,000 = 14.25% (แสดงทศนิยม 1 ตำแหน่ง = 14.2%) · จำนวนกรมธรรม์ยัง 4 ฉบับ',
+          [kpi(/เบี้ยรวม\/ปี/), /14\.2%/.test(kpi(/เบี้ย\/รายได้/)), kpi(/จำนวนกรมธรรม์/)].join(' | '), 'เบี้ยรวม/ปี ฿171,000 | true | จำนวนกรมธรรม์ 4 ฉบับ');
+        check(T, 'ไฟล์ PDF: หมายเหตุใต้ตารางบอกเรื่องเบี้ยสัญญาหลักที่ชำระครบแล้ว และเบี้ยสัญญาเพิ่มเติมยังนับ', /เบี้ยสัญญาหลักที่ชำระครบแล้วแสดงเป็นสีจาง ไม่นับในเบี้ยรวม \(เบี้ยสัญญาเพิ่มเติมยังนับ/.test(ptx('.pf-sum-foot')), true);
+        const TX = await openPage('tax.html');
+        const ins = TX.computeInsurancePremiumsFromPolicies(TX.getCurrentClient().policies);
+        check(T, 'หน้าคำนวณภาษี (ดึงเบี้ยจากกรมธรรม์): ชีวิต 80,000 (ไม่ดึงเบี้ยสัญญาหลักของฉบับที่ชำระครบแล้ว) · สุขภาพ 26,000 (เบี้ยสัญญาเพิ่มเติมของฉบับนั้นยังดึง) · บำนาญ 60,000 · PA 5,000 อยู่ในยอดไม่นับ',
+          [ins.lifePrem, ins.healthPrem, ins.annuityPrem, ins.excludedPrem].join(' / '), '80000 / 26000 / 60000 / 5000');
+        check(T, 'หน้าคำนวณภาษี: บอกว่าฉบับที่สัญญาหลักชำระครบแล้วดึงเฉพาะเบี้ยสัญญาเพิ่มเติม และให้กรอกเองถ้างวดสุดท้ายอยู่ในปีภาษีนี้',
+          TX.skippedPremiumNote(ins), 'ไม่ได้ดึงเบี้ย 1 ฉบับ (สัญญาหลักชำระเบี้ยครบแล้ว นับเฉพาะเบี้ยสัญญาเพิ่มเติม (ถ้างวดสุดท้ายชำระในปีภาษีนี้ ให้กรอกเบี้ยเอง))');
+
+        /* ── สัญญาเพิ่มเติมที่เลย “ชำระเบี้ยถึงอายุ” — ลูกค้าจำลองอายุ 40 ปี 3 เดือนเสมอ: H&S ชำระถึงอายุ 39 → เลยแล้ว ไม่นับ · CI ถึงอายุ 41 → ยังนับ ── */
+        patchMock(c => { c.policies[0].riders[0].payToAge = 39; c.policies[0].riders[1].payToAge = 41; });
+        W = await openPage('policies.html');
+        const D2 = W.document, tx2 = s => clean((D2.querySelector(s) || {}).textContent);
+        const cell2 = Array.from(D2.querySelectorAll('#policy-tbody .sum-row:first-child td')).find(td => /ไม่นับ/.test(td.textContent));
+        check(T, 'บนจอ (H&S เลยอายุชำระเบี้ย): แถว 1 นับเฉพาะ CI 8,000 · บรรทัดสีจาง “ชำระครบ 68,000 ไม่นับ” · แถวรวม 153,000',
+          [cell2 ? /^8,000/.test(clean(cell2.textContent)) : 'ไม่พบ', cell2 ? clean((cell2.querySelector('.sum-off') || {}).textContent) : '', /153,000/.test(tx2('#totals-row'))].join(' | '), 'true | ชำระครบ 68,000 ไม่นับ | true');
+        const pds2 = tx2('#policy-detail-summary');
+        check(T, 'การ์ดสรุปประกัน (H&S เลยอายุชำระเบี้ย): เบี้ยสัญญาเพิ่มเติมรวม 8,000 · บรรทัดเบี้ยของ H&S บอก “เลยอายุชำระเบี้ยแล้ว · ไม่นับในยอดรวม” · ของ CI ไม่บอก',
+          [/เบี้ยฯสัญญาเพิ่มเติมรวม\s*8,000/, /(?<![\d,])18,000 \(เลยอายุชำระเบี้ยแล้ว · ไม่นับในยอดรวม\)/, /(?<![\d,])8,000 \(เลยอายุชำระเบี้ยแล้ว/].map(re => re.test(pds2)).join(' '), 'true true false');
+        W.openDetail(0);
+        const rg = clean(D2.getElementById('md-riders-grid').textContent);
+        check(T, 'หน้าต่างรายละเอียด (H&S เลยอายุชำระเบี้ย): บรรทัดเบี้ย 18,000 บอกว่าเลยอายุชำระเบี้ยแล้ว ไม่นับ · บรรทัดเบี้ย 8,000 ไม่บอก · ป้ายยังเป็น “สัญญาหลักชำระเบี้ยครบแล้ว”',
+          [/(?<![\d,])18,000\/ปี · เลยอายุชำระเบี้ยแล้ว ไม่นับในยอดรวม/.test(rg), /(?<![\d,])8,000\/ปี · เลยอายุ/.test(rg), /สัญญาหลักชำระเบี้ยครบแล้ว · ไม่นับเบี้ยสัญญาหลัก/.test(D2.getElementById('md-badges').textContent)].join(' | '), 'true | false | true');
+        W.closeDetail();
+        const TX2 = await openPage('tax.html');
+        const ins2 = TX2.computeInsurancePremiumsFromPolicies(TX2.getCurrentClient().policies);
+        check(T, 'หน้าคำนวณภาษี (H&S เลยอายุชำระเบี้ย): ใช้วันเกิดของลูกค้าที่เลือกอยู่ — สุขภาพเหลือ 8,000 (CI)', ins2.healthPrem, 8000);
+
+        /* ── ชำระรายเดือน + สัญญาหลักชำระครบแล้ว (เริ่มปี 2553 ชำระ 10 ปี) + สัญญาเพิ่มเติม 6,000/ปี: งวดที่ยังต้องชำระ = เฉพาะสัญญาเพิ่มเติม (งวดละ 500) ── */
+        patchMock(c => { c.policies.push({ id: 't-pm', name: 'รายเดือนครบแล้ว', company: 'AIA', type: 'ตลอดชีพ', number: 'T009', start: '2010-01-15', end: '2080-01-15',
+          lifeCoverage: 500000, premium: 12000, payMode: M, payYearsMain: 10, riders: [{ id: 't-pm-r', type: 'medical', name: 'HS', premium: 6000, perVisit: 100000 }] }); });
+        W = await openPage('policies.html');
+        const D3 = W.document, tx3 = s => clean((D3.querySelector(s) || {}).textContent);
+        const tds3 = Array.from(D3.querySelectorAll('#policy-tbody .sum-row:last-child td')).map(td => clean(td.textContent));
+        const tot3 = Array.from(D3.querySelectorAll('#totals-row td')).map(td => clean(td.textContent));   /* สามช่องท้าย: รายงวด · รายปี · (ปุ่มลบ) */
+        check(T, 'บนจอ (รายเดือนที่สัญญาหลักชำระครบแล้ว): ช่องรายงวดแสดงงวดที่ยังชำระ 500 รายเดือน · ช่องรายปี 6,000 + “ชำระครบ 12,000 ไม่นับ” · แถวรวมรายงวด 500 · รวมต่อปี 153,000 + 6,000 = 159,000',
+          [tds3[tds3.length - 3], /^6,000/.test(tds3[tds3.length - 2]), /ชำระครบ 12,000 ไม่นับ/.test(tds3[tds3.length - 2]), tot3[tot3.length - 3], /^159,000/.test(tot3[tot3.length - 2])].join(' | '),
+          '500รายเดือน | true | true | 500รายเดือน | true');
+        check(T, 'บนจอ (การ์ดจอแคบ · รายเดือนที่สัญญาหลักชำระครบแล้ว): เบี้ย 500 /งวด รายเดือน · 6,000 /ปี + บรรทัด “ชำระครบแล้ว 12,000 /ปี · ไม่นับในยอดรวม”',
+          (() => { const t = clean((Array.from(D3.querySelectorAll('.sum-cards .sum-card .sum-card-foot')).pop() || {}).textContent); return /เบี้ย 500 \/งวด รายเดือน · 6,000 \/ปี/.test(t) + ' ' + /ชำระครบแล้ว 12,000 \/ปี · ไม่นับในยอดรวม/.test(t); })(), 'true true');
+        check(T, 'การ์ดสรุปประกัน (รายเดือนที่สัญญาหลักชำระครบแล้ว): บรรทัดงวดชำระบอกงวดละ 500 เฉพาะสัญญาเพิ่มเติมที่ยังชำระ',
+          /งวดชำระ\s*รายเดือน · งวดละ 500 \(เฉพาะสัญญาเพิ่มเติมที่ยังชำระ\)/.test(tx3('#policy-detail-summary')), true);
+      } finally {
+        patchMock(c => { c.policies = JSON.parse(snapshot); });
+      }
+      const back = await openPage('policies.html');
+      check(T, 'จบกลุ่ม: ลูกค้าจำลองกลับเป็นฉบับแรกเริ่มปี 2559 (ยังชำระอยู่) · แถวรวมกลับเป็น 221,000',
+        back.getCurrentClient().policies[0].start + ' / ' + /221,000/.test(clean((back.document.querySelector('#totals-row') || {}).textContent)), '2016-11-01 / true');
     });
 
     /* ค่าแนะนำของกราฟใยแมงมุม — ที่มาของตัวเลข (วิธีคิด) และค่าที่ตัวแทนกำหนดเองรายลูกค้า */
@@ -647,8 +1086,9 @@ async function runAll() {
       const today = new Date(); today.setHours(0, 0, 0, 0);
       const c = W.getClients().find(x => x.id === TEST_ID);
       const kinds = p => W.computePolicyEvents(p, today).map(e => e.kind).sort().join(',');
-      check('หน้าแรก', 'ส่งมอบ (ชำระ 10 ปี ตั้งแต่ 2020) → เตือนชำระเบี้ย + ครบสัญญา', kinds(c.policies[1]), 'end,premium');
-      check('หน้าแรก', 'ตลอดชีพ 20/99 (ชำระครบแล้ว) → เฉพาะครบสัญญา', kinds(c.policies[0]), 'end');
+      check('หน้าแรก', 'ส่งมอบ (ชำระ 20 ปี ตั้งแต่ 2020) → เตือนชำระเบี้ย + ครบสัญญา', kinds(c.policies[1]), 'end,premium');
+      check('หน้าแรก', 'ตลอดชีพ 20/99 (ชำระ 20 ปี ตั้งแต่ 2559) → เตือนชำระเบี้ย + ครบสัญญา · ฉบับเดียวกันถ้าเริ่มปี 2549 (ชำระครบแล้ว) → เฉพาะครบสัญญา',
+        kinds(c.policies[0]) + ' | ' + kinds(Object.assign({}, c.policies[0], { start: '2006-11-01' })), 'end,premium | end');
       const pa = W.computePolicyEvents(c.policies[2], today).find(e => e.kind === 'end');
       check('หน้าแรก', 'PA ครบสัญญาใน 50 วัน', pa ? Math.round((pa.date - today) / 86400000) : null, 50, { abs: 1 });
     });
@@ -915,6 +1355,8 @@ async function runAll() {
       /* 2 งวดรายเดือน → เบี้ยต่อปี */
       r = read(CLEAN.replace('ประกันภัย รายปี', 'ประกันภัย รายเดือน'));
       check(T, '2 งวดรายเดือน: เบี้ยสัญญาหลัก 24,500 × 12', r.policy.premium, 294000);
+      check(T, '2 งวดชำระที่อ่านได้ถูกตั้งให้กรมธรรม์ (รายเดือน · รูปที่ระบุรายปี = รายปี · อ่านงวดชำระไม่ได้ = ไม่ตั้ง ให้ผู้ใช้เลือกเอง)',
+        [r.policy.payMode, read(CLEAN).policy.payMode, String(read(NOISY1).policy.payMode)].join(' | '), 'รายเดือน | รายปี | undefined');
       check(T, '2 งวดรายเดือน: เบี้ยชดเชยรายวัน × 12 · งวดสุดท้าย = เริ่ม + 20 ปี − 1 เดือน', rd(r, 'income').premium + ' / ' + r.extra.lastPremium, '40800 / 2045-06-29');
       /* 3–4 ข้อความเพี้ยนจากตัวอ่านในเครื่อง */
       r = read(NOISY1);

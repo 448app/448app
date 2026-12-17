@@ -490,6 +490,9 @@
     .sum-table .tbl-btn { width: 24px; height: 24px; font-size: .72rem; }
     .sum-flag.warn { color: #B4690E; }
     .sum-flag.danger { color: #B3261E; }
+    .sum-flag.off { color: #6C7490; }   /* สถานะของกรมธรรม์ที่ไม่มีผลบังคับ (ขาดอายุ · เวนคืน/ยกเลิก ฯลฯ) */
+    /* เบี้ยของกรมธรรม์ที่ชำระครบแล้ว: ยังแสดงตัวเลข แต่สีจางแบบเดียวกับแถวที่ไม่มีผลบังคับ — ไม่นับในแถวรวม */
+    .sum-off, .sum-off .sum-note, .sum-off .sum-unit, .sum-off b { color: #8B93AB; }
     .sum-total td { background: #FBF2E4; border-top: 2px solid var(--gold-primary); font-weight: 700; color: var(--red-dark); }
     .sum-total .sum-num { font-weight: 600; }
     .sum-total-label { text-align: right !important; padding-right: 10px !important; font-family: var(--font-display); }
@@ -589,6 +592,10 @@
     }
     .pf-row input[readonly] { background: #FAFAFA; }
     .pf-row select { cursor: pointer; }
+    /* คำอธิบายใต้ช่อง (สถานะกรมธรรม์ · เบี้ยรวมต่อปี) — อยู่ใต้ช่องกรอก ไม่ใต้ป้ายชื่อ */
+    .pf-row .pf-row-hint { grid-column: 2; margin-top: -8px; font-size: .78rem; color: var(--gray-600); line-height: 1.45; }
+    .pf-row .pf-row-hint:empty { display: none; }
+    .pf-row .pf-row-hint.warn { color: #B4690E; }
     .pf-rider-link {
       display: inline-flex; align-items: center; gap: 6px;
       color: var(--red-primary); font-weight: 700; font-size: .92rem;
@@ -856,6 +863,7 @@
     @media(max-width: 600px) {
       .pf-modal { padding: 22px 18px; }
       .pf-row { grid-template-columns: 1fr; gap: 4px; margin-bottom: 14px; }
+      .pf-row .pf-row-hint { grid-column: 1; margin-top: 0; }
       .pf-cashreturn-row { grid-template-columns: 80px 1fr 70px 28px; gap: 6px; }
       /* การ์ดสัญญาเพิ่มเติมบนจอมือถือ: เดิมยังเป็น 2 คอลัมน์ (160px + ช่อง) และช่องเงินกว้างตายตัว 200px → ล้นการ์ด */
       .rider-card { padding: 14px; }
@@ -1413,6 +1421,17 @@
               <label>บริษัท</label>
               <input id="p-company" type="text" placeholder="เช่น AIA Thailand">
             </div>
+            <!-- 4b. ตัวแทนที่ดูแล · สถานะกรมธรรม์ — ช่องชุดเดียวกับตารางของสำนักงาน (ตัวเลือกมาจาก calc.js หมวด 4a) -->
+            <div class="pf-row">
+              <label>ตัวแทนที่ดูแล</label>
+              <input id="p-agent" type="text" list="p-agent-list" placeholder="เว้นว่างได้" autocomplete="off">
+              <datalist id="p-agent-list"></datalist>
+            </div>
+            <div class="pf-row">
+              <label>สถานะกรมธรรม์</label>
+              <select id="p-status" onchange="onPolicyStatusChange()"></select>
+              <div class="pf-row-hint" id="p-status-hint"></div>
+            </div>
             <!-- 5. เงินเอาประกัน -->
             <div class="pf-row">
               <label>เงินเอาประกัน</label>
@@ -1423,15 +1442,26 @@
               <label>ทุพพลภาพ</label>
               <input id="p-disability" class="money-fmt" inputmode="decimal" placeholder="0">
             </div>
+            <!-- 6b. เจ็บป่วยระยะสุดท้าย -->
+            <div class="pf-row">
+              <label>เจ็บป่วยระยะสุดท้าย</label>
+              <input id="p-terminal" class="money-fmt" inputmode="decimal" placeholder="0">
+            </div>
             <!-- 7. คุ้มครองสูงสุดถึงอายุ -->
             <div class="pf-row">
               <label>คุ้มครองสูงสุดถึงอายุ</label>
               <input id="p-cov-up-to-age" type="number" placeholder="เช่น 99" min="1" max="120">
             </div>
+            <!-- 8a. งวดชำระ — ช่องเบี้ยด้านล่าง (และเบี้ยสัญญาเพิ่มเติม) กรอกเป็นเบี้ยต่องวดตามที่เลือก -->
+            <div class="pf-row">
+              <label>งวดชำระ</label>
+              <select id="p-pay-mode" onchange="onPayModeChange()"></select>
+            </div>
             <!-- 8. เบี้ยประกัน -->
             <div class="pf-row">
-              <label>เบี้ยประกัน</label>
-              <input id="p-premium" class="money-fmt" inputmode="decimal" placeholder="0">
+              <label id="p-premium-lbl">เบี้ยประกัน</label>
+              <input id="p-premium" class="money-fmt" inputmode="decimal" placeholder="0" oninput="onPremiumInput()" onchange="onPremiumInput()">
+              <div class="pf-row-hint" id="p-premium-hint"></div>
             </div>
             <!-- 9. วันที่เริ่ม -->
             <div class="pf-row">
@@ -1627,6 +1657,11 @@
           <div class="detail-item"><div class="d-lbl">วันที่สิ้นสุดสัญญา</div><div class="d-val" id="md-end">—</div></div>
           <div class="detail-item" id="md-disability-item" style="display:none;"><div class="d-lbl">♿ ทุนทุพพลภาพ</div><div class="d-val" id="md-disability-amt">—</div></div>
           <div class="detail-item" id="md-covage-item" style="display:none;"><div class="d-lbl">🛡 คุ้มครองสูงสุดถึงอายุ</div><div class="d-val" id="md-covage-val">—</div></div>
+          <!-- งวดชำระ · ตัวแทนที่ดูแล · เจ็บป่วยระยะสุดท้าย (ช่องชุดเดียวกับตารางของสำนักงาน) -->
+          <div class="detail-item" id="md-terminal-item" style="display:none;"><div class="d-lbl">เจ็บป่วยระยะสุดท้าย</div><div class="d-val" id="md-terminal-amt">—</div></div>
+          <div class="detail-item"><div class="d-lbl">งวดชำระ</div><div class="d-val" id="md-pay-mode">—</div></div>
+          <div class="detail-item"><div class="d-lbl">ครบกำหนดชำระเบี้ยงวดถัดไป</div><div class="d-val" id="md-due">—</div></div>
+          <div class="detail-item" id="md-agent-item" style="display:none;"><div class="d-lbl">ตัวแทนที่ดูแล</div><div class="d-val" id="md-agent">—</div></div>
         </div>
       </div>
 
@@ -2193,7 +2228,8 @@ function renderClientList(filter) {
   const q = (filter || document.getElementById('client-search').value || '').toLowerCase().trim();
 
   // Update hero stats
-  const totalPolicies = clients.reduce((s,c) => s + (c.policies||[]).length, 0);
+  /* ยอดสรุปทุกจุดนับเฉพาะกรมธรรม์ที่มีผลบังคับ (CALC หมวด 4a) — ฉบับที่ขาดอายุ/เวนคืนยังอยู่ในรายการของลูกค้า แต่ไม่นับ */
+  const totalPolicies = clients.reduce((s,c) => s + CALC.activePolicies(c.policies).length, 0);
   document.getElementById('hs-clients').textContent = clients.length + ' ราย';
   document.getElementById('hs-policies').textContent = totalPolicies + ' ฉบับ';
 
@@ -2219,9 +2255,9 @@ function renderClientList(filter) {
   // Render cards
   let html = '';
   clients.forEach(c => {
-    const policies      = c.policies || [];
+    const policies      = CALC.activePolicies(c.policies);
     const totalCoverage = policies.reduce((s,p) => s + primaryCovOf(p), 0);
-    const totalPremium  = policies.reduce((s,p) => s + (p.premium||0),  0);
+    const totalPremium  = policies.reduce((s,p) => s + CALC.premiumYear(p), 0);
     const initials      = (c.firstName || '?').charAt(0).toUpperCase();
     const dobVal        = c.dob || c.birthdate;
     const displayAge    = dobVal ? calculateAge(dobVal) : (c.age || '');
@@ -2288,8 +2324,10 @@ function render() {
   if (!client) { showList(); return; }
 
   const policies         = client.policies || [];
-  const totalCoverage    = policies.reduce((s,p) => s + primaryCovOf(p), 0);
-  const totalPremium     = policies.reduce((s,p) => s + (p.premium||0),  0);
+  /* ยอดรวมและการวิเคราะห์ทั้งหน้า นับเฉพาะกรมธรรม์ที่มีผลบังคับ (CALC หมวด 4a) · ตารางยังแสดงทุกฉบับ */
+  const livePolicies     = CALC.activePolicies(policies);
+  const totalCoverage    = livePolicies.reduce((s,p) => s + primaryCovOf(p), 0);
+  const totalPremium     = livePolicies.reduce((s,p) => s + CALC.premiumYear(p), 0);
   /* ลดหย่อนภาษี (เบี้ยประกัน) — ใช้สูตรเดียวกับ "สรุปต้นทุนประกัน" (สุขภาพ ≤ 25,000 รวมชีวิต ≤ 100,000 · บำนาญ ≤ 200,000
      · ไม่นับ PA/อุบัติเหตุ) เดิมกล่องนี้ให้เบี้ยทุกประเภทที่ไม่ใช่บำนาญใช้เพดาน 100,000 รวมกัน */
   const taxDeduct        = computePolicyTaxBreakdown(policies, client).insuranceDeduct;
@@ -2299,7 +2337,7 @@ function render() {
   // Hero
   document.getElementById('detail-breadcrumb').textContent  = fullName;
   document.getElementById('detail-hero-name').textContent   = fullName;
-  document.getElementById('dhs-count').textContent    = policies.length + ' ฉบับ';
+  document.getElementById('dhs-count').textContent    = livePolicies.length + ' ฉบับ';
   document.getElementById('dhs-coverage').textContent = fmt(totalCoverage);
   document.getElementById('dhs-premium').textContent  = fmt(totalPremium);
   document.getElementById('dhs-tax').textContent      = fmt(taxDeduct);
@@ -2354,11 +2392,11 @@ function render() {
   document.getElementById('spider-card').style.display   = hasData ? 'block' : 'none';
   document.getElementById('analysis-grid').style.display = hasData ? 'grid'  : 'none';
   if (hasData) {
-    renderSpiderChart(policies);
-    renderGapAnalysis(policies);
-    renderCostSummary(policies);
+    renderSpiderChart(livePolicies);
+    renderGapAnalysis(livePolicies);
+    renderCostSummary(livePolicies);
   }
-  renderExpiryAlerts(policies);
+  renderExpiryAlerts(livePolicies);
 }
 
 // ─── RIDER COVERAGE HELPER (Phase 3.3 schema) ───
@@ -2410,12 +2448,14 @@ function renderPolicyDetailSummary() {
   const wrap = document.getElementById('policy-detail-summary');
   if (!wrap) return;
   const client = getCurrentClient ? getCurrentClient() : null;
-  const policies = (client && client.policies) || [];
+  const allPolicies = (client && client.policies) || [];
 
-  if (policies.length === 0) {
+  if (allPolicies.length === 0) {
     wrap.innerHTML = '';
     return;
   }
+  /* ยอดรวมด้านบน (และ Healthcare Card) นับเฉพาะกรมธรรม์ที่มีผลบังคับ · รายการรายฉบับด้านล่างแสดงทุกฉบับพร้อมสถานะ */
+  const policies = CALC.activePolicies(allPolicies);
 
   /* === สัญญาหลัก aggregates === */
   const lifeCov   = _pdsSumField(policies, 'lifeCoverage');
@@ -2426,7 +2466,7 @@ function renderPolicyDetailSummary() {
   const cashRet   = policies.reduce((s, p) => s + Number((p.endowmentData && p.endowmentData.totalCashReturn) || 0), 0);
   const annuity   = policies.reduce((s, p) => s + Number(p.annuityTotalPayout || 0), 0);
   const ulBenefit = policies.reduce((s, p) => s + Number(p.unitLinkedBenefit || 0), 0);
-  const mainPrem  = _pdsSumField(policies, 'premium');
+  const mainPrem  = policies.reduce((s, p) => s + CALC.premiumYear(p), 0);   /* ต่อปี — ไม่นับชำระครั้งเดียว */
 
   /* === สัญญาเพิ่มเติม aggregates (riders) — ใช้ field names จริงตาม schema ของ form === */
   const roomDaily = _pdsSumRiderType(policies, 'medical', 'roomMeal');     /* not roomBoard */
@@ -2439,7 +2479,8 @@ function renderPolicyDetailSummary() {
   const ciMild    = _pdsSumRiderType(policies, 'critical', 'ciEarly');     /* not ciMildModerate */
   const ciSevere  = _pdsSumRiderType(policies, 'critical', 'ciSevere');
   const ciDeath   = _pdsSumRiderType(policies, 'critical', 'ciDeath');
-  const riderPrem = policies.reduce((s, p) => s + ((p.riders || []).reduce((rs, r) => rs + Number(r.premium || 0), 0)), 0);
+  /* เบี้ยสัญญาเพิ่มเติมที่ยังนับ (CALC หมวด 4a): ฉบับที่สัญญาหลักชำระครบแล้วยังนับ เว้นตัวที่เลย “ชำระเบี้ยถึงอายุ” ของมัน */
+  const riderPrem = policies.reduce((s, p) => s + CALC.ridersCounted(p, null, client).reduce((rs, r) => rs + Number(r.premium || 0), 0), 0);
 
   const clientName = (client && (client.firstName + ' ' + (client.lastName || ''))).trim() || 'ลูกค้า';
   /* ชื่อตัวแทนจากโปรไฟล์ผู้ใช้ที่ล็อกอิน (เดิมอ่าน client.agentName ซึ่งไม่มีที่ไหนบันทึก → "ตัวแทนบริการ" เสมอ) */
@@ -2518,7 +2559,7 @@ function renderPolicyDetailSummary() {
     disability:'ทุพพลภาพ',
   };
   /* Render fields specific to each rider type — ใช้ field names ตรงตาม schema ของ form */
-  function _renderRiderFields(r) {
+  function _renderRiderFields(r, ended) {
     const lines = [];
     const add = (lbl, val, isText) => {
       if (val == null || val === '' || (typeof val === 'number' && !val)) return;
@@ -2555,7 +2596,9 @@ function renderPolicyDetailSummary() {
     /* Common fields */
     add('ชำระเบี้ยถึงอายุ',     r.payToAge);
     add('คุ้มครองสูงสุดถึงอายุ', r.coverToAge);
-    add('เบี้ยประกันต่อปี',     r.premium);
+    /* ended = สัญญาหลักชำระครบแล้ว และสัญญาเพิ่มเติมตัวนี้เลย “ชำระเบี้ยถึงอายุ” → เบี้ยไม่นับในยอดรวม */
+    if (ended && Number(r.premium) > 0) add('เบี้ยประกันต่อปี', _pdsFmt(r.premium) + ' (เลยอายุชำระเบี้ยแล้ว · ไม่นับในยอดรวม)', true);
+    else add('เบี้ยประกันต่อปี',     r.premium);
     return lines.join('');
   }
 
@@ -2563,18 +2606,31 @@ function renderPolicyDetailSummary() {
   function _renderAllRiders(p) {
     const riders = (p.riders || []);
     if (riders.length === 0) return '';
+    const paying = CALC.policyActive(p) && CALC.premiumPaidUp(p) ? CALC.ridersCounted(p, null, client) : null;   /* null = ไม่ต้องบอก (สัญญาหลักยังชำระ / ไม่มีผลบังคับ) */
     const body = riders.map((r, idx) => {
       const title = RIDER_TYPE_NAMES[r.type] || 'สัญญาเพิ่มเติม';
       return `
         <div class="pds-pol-rider-title">${idx + 1}. สัญญาเพิ่มเติม ${title}</div>
-        <div class="pds-pol-rider-fields">${_renderRiderFields(r)}</div>
+        <div class="pds-pol-rider-fields">${_renderRiderFields(r, !!paying && paying.indexOf(r) < 0)}</div>
       `;
     }).join('');
     return `<div class="pds-pol-riders">${body}</div>`;
   }
 
-  const polBlocks = policies.map((p, i) => {
+  const polBlocks = allPolicies.map((p, i) => {
     const hasRider = !!(p.riders && p.riders.length) || !!p.riderHealthCov;
+    /* ช่องจากตารางของสำนักงาน: แสดงเฉพาะเมื่อกรอกไว้ (กรมธรรม์เดิมที่ไม่มีช่องเหล่านี้หน้าตาเหมือนเดิม) */
+    const mode = CALC.payMode(p), live = CALC.policyActive(p);
+    /* สัญญาหลักชำระครบแล้ว: เบี้ยสัญญาหลักไม่นับ · เบี้ยสัญญาเพิ่มเติมที่ยังชำระอยู่ยังนับ (CALC หมวด 4a) */
+    const doneStill = live && CALC.premiumPaidUp(p) ? CALC.premiumBreakdownAt(p, null, client).total : null;
+    const extra =
+      (p.status && p.status !== CALC.POLICY_ACTIVE ? `<div class="lbl">สถานะกรมธรรม์</div><div class="val">${_scanEsc(p.status)}${live ? '' : ' (ไม่นับในยอดรวม)'}</div>` : '') +
+      (doneStill === null ? '' : `<div class="lbl">การชำระเบี้ย</div><div class="val">${doneStill > 0
+        ? 'สัญญาหลักชำระครบแล้ว (ไม่นับเบี้ยสัญญาหลักในยอดรวม · เบี้ยสัญญาเพิ่มเติมยังนับ ' + _pdsFmt(doneStill) + ')'
+        : 'ชำระครบแล้ว (ไม่นับเบี้ยในยอดรวม)'}</div>`) +
+      (p.payMode && mode.months !== 12 ? `<div class="lbl">งวดชำระ</div><div class="val">${mode.key}${mode.perYear ? ' · งวดละ ' + sumFmt(Math.round((doneStill > 0 ? doneStill : CALC.premiumBreakdown(p).total) / mode.perYear * 100) / 100) + (doneStill > 0 ? ' (เฉพาะสัญญาเพิ่มเติมที่ยังชำระ)' : hasRider ? ' (รวมสัญญาเพิ่มเติม)' : '') : ''}</div>` : '') +
+      (p.agent ? `<div class="lbl">ตัวแทนที่ดูแล</div><div class="val">${_scanEsc(p.agent)}</div>` : '') +
+      (Number(p.terminalAmount) > 0 ? `<div class="lbl">เจ็บป่วยระยะสุดท้าย</div><div class="val">${_pdsFmt(p.terminalAmount)}</div>` : '');
     return `
       <div class="pds-pol">
         <div class="pds-pol-head">
@@ -2592,6 +2648,7 @@ function renderPolicyDetailSummary() {
           <div class="lbl">วันที่เริ่ม</div><div class="val">${p.start ? (typeof fmtDate==='function' ? fmtDate(p.start) : p.start) : '—'}</div>
           <div class="lbl">ระยะเวลาชำระเบี้ย</div><div class="val">${Number(p.payYearsMain) > 0 ? _pdsFmt(p.payYearsMain) + ' ปี' : '—'}</div>
           <div class="lbl">วันที่ชำระเบี้ยครั้งสุดท้าย</div><div class="val">${p.end ? (typeof fmtDate==='function' ? fmtDate(p.end) : p.end) : '—'}</div>
+          ${extra}
         </div>
         ${_renderAllRiders(p)}
       </div>
@@ -2603,7 +2660,7 @@ function renderPolicyDetailSummary() {
       <div class="pds-head">
         <div class="pds-title-wrap">
           <div class="pds-title">สรุปประกัน</div>
-          <div class="pds-subtitle">รายการ (ทั้งหมด ${policies.length} ฉบับ)</div>
+          <div class="pds-subtitle">รายการ (ทั้งหมด ${allPolicies.length} ฉบับ${allPolicies.length !== policies.length ? ' · มีผลบังคับ ' + policies.length + ' ฉบับ' : ''})</div>
         </div>
         <button class="pds-pdf-btn" onclick="window.print()">สร้าง PDF</button>
       </div>
@@ -2655,15 +2712,31 @@ function renderTable(policies) {
   const unitOf = c => c.unit ? ' <span class="sum-unit">' + E(c.unit) + '</span>' : '';   /* หน่วยของยอดรวม (ค่าห้อง · HB เป็นต่อวัน) */
   const entryHtml = e => '<div class="sum-entry">' + num(e.amount) + (e.unit ? ' <span class="sum-unit">' + E(e.unit) + '</span>' : '') +
     (e.note ? '<span class="sum-note">' + E(e.note) + '</span>' : '') + '</div>';
+  /* แถวที่สัญญาหลักชำระเบี้ยครบแล้ว (CALC หมวด 4a): ส่วนที่ไม่นับแสดงสีจาง — เบี้ยสัญญาเพิ่มเติมที่ยังชำระอยู่แสดงตามปกติและนับในแถวรวม
+     allOff = ไม่มีเบี้ยที่นับเหลือเลย → ตัวเลขเบี้ยเดิมสีจางทั้งช่อง + “ไม่นับ”
+     partOff = ยังมีเบี้ยสัญญาเพิ่มเติมที่นับ → ช่องแสดงยอดที่นับ + บรรทัดสีจางบอกยอดที่ชำระครบแล้ว */
+  const allOff = r => r.paidUp && r.premCount <= 0;
+  const partOff = r => r.premOff > 0 && r.premCount > 0;
+  const shownYear = r => partOff(r) ? r.premCount : r.premYear;
+  const shownInst = r => partOff(r) ? r.premCountInst : r.premInst;
   const netOf = r => {
     const deduct = taxBd.policyDeducts.get(r.i) || 0, saving = deduct * taxBd.tax.rate;
-    return saving > 0 ? { net: r.premYear - saving, deduct: deduct, saving: saving } : null;
+    return saving > 0 ? { net: shownYear(r) - saving, deduct: deduct, saving: saving } : null;
   };
   const netLine = r => {
     const n = netOf(r);
     return n ? '<span class="sum-note" title="หัก ' + E(taxBd.tax.label) + ' จาก ' + sumFmt(Math.round(n.deduct)) + ' = ประหยัด ' + sumFmt(Math.round(n.saving)) + '">สุทธิ ' + sumFmt(Math.round(n.net)) + '</span>' : '';
   };
-  const premTitle = r => r.premRiders > 0 ? ' title="สัญญาหลัก ' + sumFmt(r.premMain) + ' + สัญญาเพิ่มเติม ' + sumFmt(r.premRiders) + '"' : '';
+  const premTitle = r => {
+    const t = [r.premRiders > 0 ? 'สัญญาหลัก ' + sumFmt(r.premMain) + ' + สัญญาเพิ่มเติม ' + sumFmt(r.premRiders) : '',
+               allOff(r) ? 'ชำระเบี้ยครบแล้ว — ไม่นับในยอดรวม'
+               : partOff(r) ? 'สัญญาหลักชำระเบี้ยครบแล้ว — ไม่นับ ' + sumFmt(r.premOff) + ' · เบี้ยสัญญาเพิ่มเติมที่ยังชำระ ' + sumFmt(r.premCount) + ' นับในยอดรวม' : ''].filter(Boolean).join(' · ');
+    return t ? ' title="' + t + '"' : '';
+  };
+  /* ตัวเลขสีจาง (ยังเห็นว่าเบี้ยเดิมเท่าไร) — แถวรวมไม่นับ */
+  const mute = (r, html) => allOff(r) ? '<span class="sum-off">' + html + '</span>' : html;
+  /* (คำว่า “ไม่นับ” ห้ามตัดบรรทัดกลางคำ — ช่องเบี้ยแคบ) */
+  const offNote = r => partOff(r) ? '<span class="sum-off"><span class="sum-note">ชำระครบ ' + sumFmt(r.premOff) + ' <span style="white-space:nowrap;">ไม่นับ</span></span></span>' : '';
   const delBtn = r => '<button type="button" class="tbl-btn del" onclick="event.stopPropagation();deletePolicy(' + r.i + ')" title="ลบกรมธรรม์นี้" aria-label="ลบกรมธรรม์ ' + E(r.name) + '">🗑️</button>';
 
   const cell = (r, c) => {
@@ -2673,28 +2746,45 @@ function renderTable(policies) {
       case 'number':  return r.number ? '<span class="sum-no">' + E(r.number) + '</span>' : dash;
       case 'plan':    return '<button type="button" class="sum-plan" onclick="event.stopPropagation();openDetail(' + r.i + ')" title="ดูรายละเอียด / แก้ไข">' + (E(r.name) || '-') + '</button>' +
                              (r.type ? '<br><span class="sum-pill">' + E(r.type) + '</span>' : '');
+      case 'agent':   return r.agent ? E(r.agent) : dash;
       case 'start':   return r.start ? num0(r.start) : dash;
       case 'end':     return (r.end ? num0(r.end) : dash) + (r.expiring ? '<span class="sum-flag warn">อีก ' + r.daysLeft + ' วัน</span>' : '');
-      case 'due':     return /^\d/.test(r.due) ? num0(r.due) : (r.expired ? '<span class="sum-flag danger">' + E(r.due) + '</span>' : (r.due === '-' ? dash : E(r.due)));
-      case 'premMonth': return r.premYear > 0 ? num(Math.round(r.premMonth)) : dash;
-      case 'premYear':  return r.premYear > 0 ? num(r.premYear) + netLine(r) : dash;
+      case 'due':     return dueHtml(r);
+      case 'premMonth': return r.premYear > 0 ? mute(r, num(Math.round(shownYear(r) / 12))) : dash;
+      case 'premInst':  return r.premInst > 0 ? mute(r, num(shownInst(r)) + '<span class="sum-note">' + E(r.premMode) + '</span>') : dash;
+      case 'premYear':  return r.premYear <= 0 ? dash
+                             : allOff(r) ? mute(r, num(r.premYear) + '<span class="sum-note">ไม่นับ</span>')
+                             : num(shownYear(r)) + netLine(r) + offNote(r);
       case 'act':     return '<div class="tbl-actions">' + delBtn(r) + '</div>';
       default:        return r.cov[c.key].length ? r.cov[c.key].map(entryHtml).join('') : dash;
     }
   };
   function num0(text) { return '<span class="sum-num">' + E(text) + '</span>'; }
+  /* ช่อง "ครบกำหนดชำระเบี้ยฯ": วันที่ · สถานะ (ไม่มีผลบังคับ = สีจาง · หยุดพักชำระเบี้ย = สีเตือน) · ครบสัญญาแล้ว · ชำระครบแล้ว */
+  function dueHtml(r) {
+    if (r.inactive) return '<span class="sum-flag off">' + E(r.due) + '</span>';
+    if (/^\d/.test(r.due)) return num0(r.due);
+    if (r.expired) return '<span class="sum-flag danger">' + E(r.due) + '</span>';
+    if (r.holiday) return '<span class="sum-flag warn">' + E(r.due) + '</span>';
+    return r.due === '-' ? dash : E(r.due);
+  }
+  const off = r => r.expired || r.inactive;      /* แถวสีจาง */
+  const totalLabel = 'รวม ' + m.activeCount + ' กรมธรรม์' + (m.inactiveCount ? 'ที่มีผลบังคับ' : '');
+  /* ยอดรวม "รายงวด" แยกตามงวดชำระ (ไม่บวกรายเดือนกับราย 3 เดือนเข้าด้วยกัน) */
+  const instTotal = m.total.premInst.map(g => '<div class="sum-entry">' + num(g.amount) + '<span class="sum-note">' + E(g.mode) + '</span></div>').join('');
 
   /* ── ตาราง (จอกว้าง) ── */
   /* คอลัมน์ปุ่มลบไม่มีข้อความบนหัว — ใช้ aria-label แทนข้อความซ่อน (ข้อความซ่อนแบบ position:absolute หลุดออกนอกกล่องเลื่อน ทำให้ทั้งหน้าเลื่อนข้างได้) */
   const head = '<tr class="sum-head">' + m.cols.map(c => '<th scope="col"' + (c.hint ? ' title="' + E(c.hint) + '"' : '') +
     (c.key === 'act' ? ' aria-label="ลบ"' : '') + '>' + E(c.title) + '</th>').join('') + '</tr>';
-  const body = m.rows.map(r => '<tr class="sum-row' + (r.expired ? ' inactive' : '') + '" onclick="openDetail(' + r.i + ')">' +
+  const body = m.rows.map(r => '<tr class="sum-row' + (off(r) ? ' inactive' : '') + '" onclick="openDetail(' + r.i + ')">' +
     m.cols.map(c => '<td' + (c.key === 'premYear' ? premTitle(r) : '') + (c.key === 'act' ? ' onclick="event.stopPropagation()"' : '') + '>' + cell(r, c) + '</td>').join('') + '</tr>').join('');
   const firstCov = m.cols.findIndex(c => c.cov);
   const totalSaving = m.rows.reduce((s, r) => { const n = netOf(r); return s + (n ? n.saving : 0); }, 0);
   const totalCells = m.cols.slice(firstCov).map(c => {
     if (c.cov) return '<td>' + (!c.noTotal && m.total.cov[c.key] > 0 ? num(m.total.cov[c.key]) + unitOf(c) : '') + '</td>';
     if (c.key === 'premMonth') return '<td>' + (m.total.premYear > 0 ? num(Math.round(m.total.premMonth)) : '') + '</td>';
+    if (c.key === 'premInst') return '<td>' + instTotal + '</td>';
     if (c.key === 'premYear') return '<td>' + (m.total.premYear > 0 ? num(m.total.premYear) + (totalSaving > 0 ? '<span class="sum-note">สุทธิ ' + sumFmt(Math.round(m.total.premYear - totalSaving)) + '</span>' : '') : '') + '</td>';
     return '<td></td>';
   }).join('');
@@ -2706,7 +2796,7 @@ function renderTable(policies) {
         '<tr class="sum-person"><td colspan="' + N + '">' + E(m.personName) + '</td></tr>' + head +
       '</thead>' +
       '<tbody id="policy-tbody">' + body + '</tbody>' +
-      '<tfoot><tr class="sum-total" id="totals-row"><td colspan="' + firstCov + '" class="sum-total-label">รวม ' + m.rows.length + ' กรมธรรม์</td>' + totalCells + '</tr></tfoot>' +
+      '<tfoot><tr class="sum-total" id="totals-row"><td colspan="' + firstCov + '" class="sum-total-label">' + totalLabel + '</td>' + totalCells + '</tr></tfoot>' +
     '</table></div>';
 
   /* ── การ์ด (จอแคบ) — แสดงเฉพาะคอลัมน์ที่มีข้อมูล ── */
@@ -2717,21 +2807,36 @@ function renderTable(policies) {
       '<div><span>' + cardLabel(c) + '</span><span>' + r.cov[c.key].map(e =>
         num(e.amount) + (e.unit ? ' <span class="sum-unit">' + E(e.unit) + '</span>' : '') + (e.note ? ' <span class="sum-unit">' + E(e.note) + '</span>' : '')).join('<br>') + '</span></div>').join('');
     const meta = [
+      r.inactive ? '<span class="sum-flag off">' + E(r.status) + '</span>' : r.holiday ? '<span class="sum-flag warn">' + E(r.status) + '</span>' : '',
       r.start ? 'เริ่ม ' + E(r.start) : '',
-      !r.end ? '' : r.expired ? '<span class="sum-flag danger">ครบสัญญาแล้ว ' + E(r.end) + '</span>'
+      !r.end ? '' : r.expired && !r.inactive ? '<span class="sum-flag danger">ครบสัญญาแล้ว ' + E(r.end) + '</span>'
         : 'ครบสัญญา ' + E(r.end) + (r.expiring ? ' <span class="sum-flag warn">(อีก ' + r.daysLeft + ' วัน)</span>' : ''),
-      r.expired || r.due === '-' ? '' : /^\d/.test(r.due) ? 'ครบกำหนดชำระเบี้ย ' + E(r.due) : E(r.due),
+      r.expired || r.inactive || r.holiday || r.due === '-' ? '' : /^\d/.test(r.due) ? 'ครบกำหนดชำระเบี้ย ' + E(r.due) : E(r.due),
+      r.agent ? 'ตัวแทน ' + E(r.agent) : '',
     ].filter(Boolean).join(' · ');
     const n = netOf(r);
-    return '<div class="sum-card' + (r.expired ? ' inactive' : '') + '" onclick="openDetail(' + r.i + ')">' +
+    /* เบี้ยของการ์ด: ชำระรายงวด = เบี้ยต่องวด + งวดชำระ แล้วตามด้วยยอดต่อปี · ชำระครั้งเดียว = ยอดครั้งเดียว · รายปี = ต่อปี + เฉลี่ยต่อเดือน (เดิม)
+       สัญญาหลักชำระครบแล้ว: ไม่มีเบี้ยที่นับเหลือ = เบี้ยเดิมสีจาง · ยังมีเบี้ยสัญญาเพิ่มเติมที่นับ = แสดงยอดที่นับ + บรรทัดสีจางบอกยอดที่ชำระครบแล้ว */
+    const py = shownYear(r), pi = shownInst(r);
+    const premText = r.inactive && r.premYear > 0
+        ? 'เบี้ย <b class="sum-num">' + sumFmt(r.premYear) + '</b> /ปี <span class="sum-unit">ไม่นับในยอดรวม</span>'
+      : allOff(r) && r.premYear > 0
+        ? '<span class="sum-off">เบี้ย <b class="sum-num">' + sumFmt(r.premYear) + '</b> /ปี <span class="sum-unit">ชำระครบแล้ว · ไม่นับในยอดรวม</span></span>'
+      : (r.premInst > 0 && r.premYear > 0
+        ? 'เบี้ย <b class="sum-num">' + sumFmt(pi) + '</b> /งวด <span class="sum-unit">' + E(r.premMode) + ' · ' + sumFmt(py) + ' /ปี' + (n ? ' · สุทธิ ' + sumFmt(Math.round(n.net)) : '') + '</span>'
+      : r.premInst > 0
+        ? 'เบี้ย <b class="sum-num">' + sumFmt(r.premInst) + '</b> <span class="sum-unit">' + E(r.premMode) + '</span>'
+      : r.premYear > 0
+        ? 'เบี้ย <b class="sum-num">' + sumFmt(py) + '</b> /ปี <span class="sum-unit">เฉลี่ย ' + sumFmt(Math.round(py / 12)) + ' /เดือน' + (n ? ' · สุทธิ ' + sumFmt(Math.round(n.net)) : '') + '</span>'
+        : 'ยังไม่ได้กรอกเบี้ย') +
+        (partOff(r) ? '<br><span class="sum-off"><span class="sum-unit">ชำระครบแล้ว ' + sumFmt(r.premOff) + ' /ปี · ไม่นับในยอดรวม</span></span>' : '');
+    return '<div class="sum-card' + (off(r) ? ' inactive' : '') + '" onclick="openDetail(' + r.i + ')">' +
       '<div class="sum-card-top"><b>' + r.no + '.</b> <span class="sum-no">' + (E(r.number) || '-') + '</span>' +
         (r.company ? ' <span class="sum-card-co">' + E(r.company) + '</span>' : '') + (r.type ? ' <span class="sum-pill" style="margin-top:0;">' + E(r.type) + '</span>' : '') + '</div>' +
       '<div class="sum-card-plan"><button type="button" class="sum-plan" onclick="event.stopPropagation();openDetail(' + r.i + ')">' + (E(r.name) || '-') + '</button></div>' +
       (meta ? '<div class="sum-card-meta">' + meta + '</div>' : '') +
       (lines ? '<div class="sum-card-lines">' + lines + '</div>' : '') +
-      '<div class="sum-card-foot"><span>' + (r.premYear > 0
-          ? 'เบี้ย <b class="sum-num">' + sumFmt(r.premYear) + '</b> /ปี <span class="sum-unit">เฉลี่ย ' + sumFmt(Math.round(r.premMonth)) + ' /เดือน' + (n ? ' · สุทธิ ' + sumFmt(Math.round(n.net)) : '') + '</span>'
-          : 'ยังไม่ได้กรอกเบี้ย') + '</span>' + delBtn(r) + '</div>' +
+      '<div class="sum-card-foot"><span>' + premText + '</span>' + delBtn(r) + '</div>' +
     '</div>';
   }).join('');
   const totalLines = covCols.filter(c => !c.noTotal && m.total.cov[c.key] > 0).map(c =>
@@ -2741,12 +2846,15 @@ function renderTable(policies) {
     '<div class="sum-card-band person">' + E(m.personName) + '</div>' +
     '<div class="sum-card-list">' + cards + '</div>' +
     '<div class="sum-card-total">' +
-      '<div class="sum-card-total-head">รวม ' + m.rows.length + ' กรมธรรม์</div>' +
+      '<div class="sum-card-total-head">' + totalLabel + '</div>' +
       (totalLines ? '<div class="sum-card-lines">' + totalLines + '</div>' : '') +
       (m.total.premYear > 0
         ? '<div class="sum-card-total-prem"><span>เบี้ยรวมต่อปี</span><span class="sum-num">' + sumFmt(m.total.premYear) + '</span></div>' +
           '<div class="sum-card-total-sub sum-unit">เฉลี่ย ' + sumFmt(Math.round(m.total.premMonth)) + ' /เดือน' +
-            (totalSaving > 0 ? ' · สุทธิ ' + sumFmt(Math.round(m.total.premYear - totalSaving)) : '') + '</div>'
+            (totalSaving > 0 ? ' · สุทธิ ' + sumFmt(Math.round(m.total.premYear - totalSaving)) : '') + '</div>' +
+          /* ยอดต่องวดแยกตามงวดชำระ (เหมือนแถวรวมของตารางจอกว้าง) */
+          (m.total.premInst.length ? '<div class="sum-card-total-sub sum-unit">รายงวด: ' +
+            m.total.premInst.map(g => sumFmt(g.amount) + ' ' + E(g.mode)).join(' · ') + '</div>' : '')
         : '') +
     '</div>' +
   '</div>';
@@ -2757,7 +2865,10 @@ function renderTable(policies) {
       '<div class="sum-sub">' + E(m.statsLine) + '</div>' +
     '</div><button type="button" class="sum-expand" id="sum-expand" onclick="toggleSumFull()"></button></div>' +
     table + cardsHtml +
-    '<div class="sum-foot">หน่วยเป็นบาท · วันที่เป็น วัน/เดือน/ปี พ.ศ. · “ครบกำหนดชำระเบี้ยฯ” คือวันครบรอบกรมธรรม์ครั้งถัดไป โดยถือว่าชำระเบี้ยรายปี · “สุทธิ” คือเบี้ยหลังหักภาษีที่ประหยัดได้ · กดที่รายการเพื่อดูรายละเอียดหรือแก้ไข</div>';
+    '<div class="sum-foot">หน่วยเป็นบาท · วันที่เป็น วัน/เดือน/ปี พ.ศ. · “ครบกำหนดชำระเบี้ยฯ” คือวันครบกำหนดชำระงวดถัดไปตามงวดชำระของกรมธรรม์ (ไม่ได้ระบุ = รายปี) · “สุทธิ” คือเบี้ยหลังหักภาษีที่ประหยัดได้' +
+      (m.inactiveCount ? ' · รายการสีจางที่ระบุสถานะ คือกรมธรรม์ที่ไม่มีผลบังคับ ไม่นับในแถวรวม' : '') +
+      (m.paidUpCount ? ' · เบี้ยสัญญาหลักที่ชำระครบแล้วแสดงเป็นสีจาง ไม่นับในเบี้ยรวม (เบี้ยสัญญาเพิ่มเติมยังนับจนถึงอายุในช่อง “ชำระเบี้ยถึงอายุ”)' : '') +
+      ' · กดที่รายการเพื่อดูรายละเอียดหรือแก้ไข</div>';
   _sumExpandSync();
 }
 
@@ -2832,7 +2943,7 @@ const COVER_AXES = [
 /* ความคุ้มครองที่มีอยู่ แยกตามหมวด (ทุนหลักตามประเภทกรมธรรม์ + สัญญาเพิ่มเติม) — กราฟใยแมงมุมและตารางช่องโหว่ใช้ชุดเดียวกัน */
 function coverageHaveByType(policies) {
   const byType = {};
-  (policies || []).forEach(p => {
+  CALC.activePolicies(policies).forEach(p => {   /* เฉพาะกรมธรรม์ที่มีผลบังคับ — ไม่ว่าผู้เรียกจะส่งรายการแบบไหนมา */
     const pCol3 = TYPE_TO_COL[p.type] || p.type;
     byType[pCol3] = (byType[pCol3] || 0) + primaryCovOf(p);
     if (p.type === 'สุขภาพ' && p.lifeCoverage > 0)
@@ -3150,7 +3261,7 @@ function computePolicyTaxBreakdown(policies, client) {
   // ─── 1. แยกเบี้ยตามหมวด — สูตรกลาง CALC.policyPremiums (ชุดเดียวกับหน้าคำนวณภาษี 🔄 ดึงข้อมูล)
   //        ค่ารักษา/โรคร้ายแรง/ทุพพลภาพ → สุขภาพ · ชดเชยรายได้/อุบัติเหตุ/PA → ไม่นับ (เว้นแต่ยอดที่บริษัทรับรอง)
   //        บำนาญ (หรือติ๊กแบบบำนาญ) → บำนาญ · ที่เหลือ → ชีวิต เมื่อคุ้มครอง ≥ 10 ปี ───
-  const pp = CALC.policyPremiums(policies || []);
+  const pp = CALC.policyPremiums(policies || [], null, client);   /* client = วันเกิด ใช้กับ “ชำระเบี้ยถึงอายุ” ของสัญญาเพิ่มเติม */
   const annuityPrem = pp.annuity, healthPrem = pp.health, lifePrem = pp.life;
   const totalPremium = pp.total;
 
@@ -3282,10 +3393,10 @@ function renderExpiryAlerts(policies) {
   /* 2 เหตุการณ์ต่อกรมธรรม์: วันสิ้นสุดความคุ้มครอง และวันครบกำหนดชำระเบี้ย (เริ่ม + ปีที่ชำระเบี้ยสัญญาหลัก)
      เดิมเตือนเฉพาะวันสิ้นสุด → กรมธรรม์ที่ชำระเบี้ยครบ (เช่น ตลอดชีพจ่าย 20 ปี) ไม่มีการแจ้ง */
   const events = [];
-  policies.forEach(p => {
+  CALC.activePolicies(policies).forEach(p => {   /* กรมธรรม์ที่ไม่มีผลบังคับแล้วไม่ต้องเตือน */
     if (p.end && new Date(p.end) <= soon) events.push({ p, kind: 'end', date: new Date(p.end) });
     const payYears = Number(p.payYearsMain) || 0;
-    if (p.start && payYears > 0) {
+    if (p.start && payYears > 0 && CALC.payMode(p).perYear > 0) {   /* ชำระครั้งเดียวไม่มีวันครบระยะชำระเบี้ย */
       const payEnd = new Date(p.start); payEnd.setFullYear(payEnd.getFullYear() + payYears);
       /* ไม่ซ้ำกับวันสิ้นสุด (แบบชำระเบี้ยตลอดสัญญา) และไม่เตือนย้อนหลังเกิน 1 ปี */
       const sameAsEnd = p.end && Math.abs(payEnd - new Date(p.end)) < 86400000 * 31;
@@ -3515,15 +3626,26 @@ function openDetail(i) {
   document.getElementById('md-company').textContent = p.company + (p.number ? ' · ' + p.number : '');
 
   const badges = [`<span class="detail-badge">${p.type}</span>`];
-  if (expired)       badges.push(`<span class="detail-badge red">⚠ หมดอายุแล้ว</span>`);
+  /* สถานะที่ตัวแทนระบุมาก่อนป้ายที่เดาจากวันที่: ไม่มีผลบังคับ (ขาดอายุ · เวนคืน/ยกเลิก ฯลฯ) = แดง ไม่แสดง "ยังมีผลบังคับ" ซ้อน */
+  const live = CALC.policyActive(p);
+  if (!live)         badges.push(`<span class="detail-badge red">${_scanEsc(p.status)} · ไม่นับในยอดรวม</span>`);
+  else if (expired)  badges.push(`<span class="detail-badge red">⚠ หมดอายุแล้ว</span>`);
   else if (expiring) badges.push(`<span class="detail-badge yellow">⏰ ใกล้หมดอายุ</span>`);
   else if (endDt)    badges.push(`<span class="detail-badge green">✓ ยังมีผลบังคับ</span>`);
+  if (p.status === CALC.POLICY_HOLIDAY) badges.push(`<span class="detail-badge yellow">${_scanEsc(p.status)}</span>`);
   /* ป้ายลดหย่อน: จากสูตรกลาง CALC.policyPremiums (ชีวิต ≥10 ปี / สุขภาพ / โรคร้ายแรง / บำนาญ · PA/อุบัติเหตุ/ชดเชยรายได้ ไม่ได้)
      เดิมติดป้ายให้ทุกประเภทที่เบี้ยไม่เกิน 100,000 รวม PA/อุบัติเหตุ ซึ่งลดหย่อนไม่ได้ */
-  const ppOne = CALC.policyPremiums([p]).byPolicy[0];
+  const ppOne = CALC.policyPremiums([p], null, client).byPolicy[0];
+  /* ครบระยะเวลาชำระเบี้ยของสัญญาหลักแล้ว: ยังคุ้มครอง (นับทุน) · เบี้ยสัญญาหลักไม่นับในยอดรวมและการลดหย่อน
+     เบี้ยสัญญาเพิ่มเติมที่ยังชำระอยู่ยังนับ (ppOne.total = ส่วนที่ยังนับ) — CALC หมวด 4a */
+  const premDone = live && CALC.premiumPaidUp(p);   /* (ชื่อ paidUp ในฟังก์ชันนี้ใช้กับ "มูลค่าใช้เงินสำเร็จ" ด้านล่างแล้ว) */
+  if (premDone) badges.push(ppOne.total > 0
+    ? `<span class="detail-badge gray" title="ครบระยะเวลาชำระเบี้ย ${Number(p.payYearsMain)} ปีแล้ว — เบี้ยสัญญาหลักไม่นับในเบี้ยรวมและการลดหย่อนภาษี · เบี้ยสัญญาเพิ่มเติมที่ยังชำระ ${fmt(ppOne.total)} ยังนับ (ถ้างวดสุดท้ายของสัญญาหลักชำระในปีภาษีนี้ ให้กรอกเบี้ยเองในหน้าคำนวณภาษี)">✓ สัญญาหลักชำระเบี้ยครบแล้ว · ไม่นับเบี้ยสัญญาหลัก</span>`
+    : `<span class="detail-badge gray" title="ครบระยะเวลาชำระเบี้ย ${Number(p.payYearsMain)} ปีแล้ว — เบี้ยของกรมธรรม์นี้ไม่นับในเบี้ยรวมและการลดหย่อนภาษี (ถ้างวดสุดท้ายชำระในปีภาษีนี้ ให้กรอกเบี้ยเองในหน้าคำนวณภาษี)">✓ ชำระเบี้ยครบแล้ว · ไม่นับเบี้ยในยอดรวม</span>`);
   const eligiblePrem = ppOne.life + ppOne.health + ppOne.annuity;
   if (eligiblePrem > 0) badges.push(`<span class="detail-badge gray" title="ชีวิต ${fmt(ppOne.life)} · สุขภาพ ${fmt(ppOne.health)} · บำนาญ ${fmt(ppOne.annuity)}${ppOne.excluded > 0 ? ' · ไม่นับ ' + fmt(ppOne.excluded) : ''} — ตามเพดานรวม: ชีวิต+สุขภาพ ≤ 100,000 · บำนาญ 15% ≤ 200,000">✂️ ลดหย่อนภาษีได้ (ในเพดาน)</span>`);
   else if (ppOne.excluded > 0) badges.push(`<span class="detail-badge gray" title="${ppOne.reasons.join(' · ')}">✂️ ลดหย่อนไม่ได้</span>`);
+  else if (ppOne.skipped === 'single' && Number(p.premium) > 0) badges.push(`<span class="detail-badge gray" title="${_scanEsc(ppOne.skipReason)}">✂️ ไม่นับเป็นเบี้ยต่อปี</span>`);
   document.getElementById('md-badges').innerHTML = badges.join('');
 
   const isHealth   = p.type === 'สุขภาพ';
@@ -3539,8 +3661,26 @@ function openDetail(i) {
   } else {
     lifeCovItem.style.display = 'none';
   }
-  document.getElementById('md-premium').textContent  = fmt(p.premium);
-  document.getElementById('md-monthly').textContent  = fmt(Math.round((p.premium||0)/12)) + ' / เดือน';
+  /* เบี้ยสัญญาหลัก: ค่าที่เก็บเป็นต่อปี · ชำระรายงวด → ช่องที่สองเป็นเบี้ยต่องวดจริง (เดิม: เฉลี่ยต่อเดือน) · ชำระครั้งเดียว → ยอดครั้งเดียว */
+  const mode = CALC.payMode(p);
+  const premEl = document.getElementById('md-premium'), monEl = document.getElementById('md-monthly');
+  premEl.previousElementSibling.textContent = mode.perYear ? 'เบี้ยประกันรายปี' : 'เบี้ยประกัน (ชำระครั้งเดียว)';
+  premEl.textContent = fmt(p.premium);
+  if (mode.perYear && mode.months !== 12) {
+    monEl.previousElementSibling.textContent = 'เบี้ยสัญญาหลักต่องวด (' + mode.key + ')';
+    monEl.textContent = '฿ ' + sumFmt(Math.round((Number(p.premium) || 0) / mode.perYear * 100) / 100) + ' / งวด';
+  } else {
+    monEl.previousElementSibling.textContent = 'เบี้ยเฉลี่ยต่อเดือน';
+    monEl.textContent = mode.perYear ? fmt(Math.round((p.premium||0)/12)) + ' / เดือน' : '—';
+  }
+  document.getElementById('md-pay-mode').textContent = mode.key;
+  document.getElementById('md-due').textContent      = CALC.policyDue(p).text;
+  const agentItem = document.getElementById('md-agent-item');
+  agentItem.style.display = p.agent ? '' : 'none';
+  document.getElementById('md-agent').textContent    = p.agent || '—';
+  const termItem = document.getElementById('md-terminal-item');
+  termItem.style.display = Number(p.terminalAmount || 0) > 0 ? '' : 'none';
+  document.getElementById('md-terminal-amt').textContent = fmt(Number(p.terminalAmount) || 0) + ' บาท';
   document.getElementById('md-number').textContent   = p.number || '—';
   document.getElementById('md-start').textContent    = fmtDate(p.start) || '—';
   document.getElementById('md-end').textContent      = fmtDate(p.end)   || '—';
@@ -3580,6 +3720,8 @@ function openDetail(i) {
     critical:   '🏥 โรคร้ายแรง',
     disability: '♿ ทุพพลภาพ'
   };
+  /* สัญญาหลักชำระครบแล้ว: สัญญาเพิ่มเติมที่เลย “ชำระเบี้ยถึงอายุ” ของมัน เบี้ยไม่นับในยอดรวม — บอกไว้ที่บรรทัดเบี้ยของตัวนั้น */
+  const ridersStill = premDone ? CALC.ridersCounted(p, null, client) : null;
   const ridersDynamicHtml = (p.riders || []).map(r => {
     const lbl = typeLabels[r.type] || ('🔗 ' + (r.type || 'rider'));
     const lines = [];
@@ -3600,7 +3742,7 @@ function openDetail(i) {
     } else if (r.type === 'disability') {
       if (r.disabilityAmt) lines.push(`ทุนทุพพลภาพ: <b>${fmt(r.disabilityAmt)}</b>`);
     }
-    if (r.premium)   lines.push(`<span style="color:var(--gray-400);">เบี้ย ${fmt(r.premium)}/ปี</span>`);
+    if (r.premium)   lines.push(`<span style="color:var(--gray-400);">เบี้ย ${fmt(r.premium)}/ปี${ridersStill && ridersStill.indexOf(r) < 0 ? ' · เลยอายุชำระเบี้ยแล้ว ไม่นับในยอดรวม' : ''}</span>`);
     if (r.endDate)   lines.push(`<span style="font-size:.75rem;color:var(--gray-400);">ถึง ${fmtDate(r.endDate)}</span>`);
     return `<div class="detail-item">
       <div class="d-lbl">${lbl}</div>
@@ -3724,11 +3866,13 @@ function openDetail(i) {
   const isAnnuity  = p.type === 'บำนาญ';
   const deductCap  = isAnnuity ? 200000 : 100000;
   const deduct     = Math.min(p.premium||0, deductCap);
+  /* กรมธรรม์ที่ไม่มีผลบังคับไม่มีเบี้ยให้ลดหย่อน · ชำระครั้งเดียว ลดหย่อนได้เฉพาะปีที่ชำระ (ไม่ใช่ทุกปี) */
   document.getElementById('md-taxdeduct-lbl').textContent = isAnnuity
     ? 'ลดหย่อนบำนาญ (สูงสุด 200,000)'
-    : 'ลดหย่อนภาษีได้ (ประมาณ)';
-  document.getElementById('md-taxdeduct').textContent = fmt(deduct);
-  document.getElementById('md-taxsave').textContent   = fmt(Math.round(deduct * 0.20)) + ' (ประมาณ)';
+    : (mode.perYear ? 'ลดหย่อนภาษีได้ (ประมาณ)' : 'ลดหย่อนภาษีได้ (เฉพาะปีที่ชำระ · ประมาณ)');
+  const taxLive = live && !premDone;   /* สองช่องนี้คิดจากเบี้ยสัญญาหลัก — สัญญาหลักชำระครบแล้ว = ไม่มีเบี้ยสัญญาหลักที่จ่ายในปีนี้ให้ลดหย่อน */
+  document.getElementById('md-taxdeduct').textContent = taxLive ? fmt(deduct) : '—';
+  document.getElementById('md-taxsave').textContent   = taxLive ? fmt(Math.round(deduct * 0.20)) + ' (ประมาณ)' : '—';
 
   // Duration
   const expirySection = document.getElementById('md-expiry-section');
@@ -3829,6 +3973,7 @@ function toggleForm() {
   const f   = document.getElementById('add-form');
   const open = f.classList.toggle('open');
   if (!open) clearPolicyForm();
+  else { _pfAgentOptions(); _pfPremiumSync(); onPolicyStatusChange(); }
 }
 
 function toggleRiderSection() {
@@ -3838,6 +3983,101 @@ function toggleRiderSection() {
 function onPolicyTypeChange() {
   const type = document.getElementById('p-type').value;
   renderTypeSpecificFields(type);
+}
+
+/* ════════════════════════════════════════════════════
+   งวดชำระ · สถานะกรมธรรม์ · ตัวแทนที่ดูแล (ฟอร์มเพิ่ม/แก้ไข) — ตัวเลือกและกติกามาจาก calc.js หมวด 4a
+   ช่องเบี้ยของสัญญาหลักและของสัญญาเพิ่มเติมแสดง/รับค่าเป็น "เบี้ยต่องวด" ของงวดชำระที่เลือก แต่ค่าที่บันทึกเป็นต่อปีเสมอ
+   · ค่าต่อปีของสัญญาหลักเก็บที่ data-year ของช่อง: พิมพ์ใหม่ = ต่องวด × จำนวนงวดต่อปี · ไม่ได้พิมพ์ = ค่าเดิม (ไม่ถูกปัดเศษซ้ำตอนบันทึก)
+   · เปลี่ยนงวดชำระ = แปลงตัวเลขในช่องจากค่าต่อปีเดิม ยอดต่อปีไม่เปลี่ยน (24,000 ต่อปี → รายเดือน 2,000)
+══════════════════════════════════════════════════════ */
+(function initPolicyFormOptions() {
+  const opt = v => '<option value="' + v + '">' + v + '</option>';
+  const st = document.getElementById('p-status'), md = document.getElementById('p-pay-mode');
+  if (st) st.innerHTML = CALC.POLICY_STATUSES.map(opt).join('');
+  if (md) md.innerHTML = CALC.PAY_MODES.map(m => opt(m.key)).join('');
+})();
+/* งวดชำระที่ตัวเลขในช่องเบี้ยแสดงอยู่ (ค่าก่อนผู้ใช้เปลี่ยนตัวเลือก) — var: ฟังก์ชันของฟอร์มอาจถูกเรียกก่อนสคริปต์วิ่งถึงบรรทัดนี้ (กัน TDZ) */
+var _pfShownMode = 'รายปี';
+function _pfPayMode() {
+  const s = document.getElementById('p-pay-mode');
+  return CALC.payMode(s ? s.value : '');
+}
+function setPolicyPayMode(key) {
+  const s = document.getElementById('p-pay-mode');
+  _pfShownMode = CALC.payMode(key).key;
+  if (s) s.value = _pfShownMode;
+}
+/* ค่าต่อปี → ตัวเลขที่แสดงในช่อง (ต่องวด ทศนิยมไม่เกิน 2 ตำแหน่ง) · 0/ว่าง = ช่องว่าง · modeKey ไม่ส่ง = งวดชำระที่เลือกอยู่ */
+function _pfPerPeriod(yearly, modeKey) {
+  const n = Number(yearly) || 0;
+  return n > 0 ? Math.round(n / CALC.payFactor(modeKey == null ? _pfPayMode().key : modeKey) * 100) / 100 : '';
+}
+/* ตัวเลขที่พิมพ์ในช่อง (ต่องวด) → ค่าต่อปีที่บันทึก */
+function _pfToYear(perPeriod, modeKey) {
+  return Math.round((Number(perPeriod) || 0) * CALC.payFactor(modeKey == null ? _pfPayMode().key : modeKey) * 100) / 100;
+}
+function _pfPremiumUnit() {
+  const m = _pfPayMode();
+  return !m.perYear ? 'ครั้งเดียว' : m.months === 12 ? 'ต่อปี' : 'ต่องวด';
+}
+/* ค่าต่อปีของสัญญาหลักจากฟอร์ม — ตัวเลขในช่องยังตรงกับค่าต่อปีที่จำไว้ → ใช้ค่าที่จำไว้ (ไม่ปัดเศษซ้ำ) · ไม่ตรง → คิดจากตัวเลขในช่อง
+   (ครอบคลุมกรณีที่ช่องถูกใส่ค่าตรง ๆ โดยไม่ผ่าน setPolicyPremiumYear เช่น ผลการอ่านจากรูป) */
+function getPolicyPremiumYear(modeKey) {
+  const el = document.getElementById('p-premium');
+  const shown = parseMoney(el), kept = Number(el.dataset.year) || 0;
+  return (kept > 0 && shown === (Number(_pfPerPeriod(kept, modeKey)) || 0)) ? kept : _pfToYear(shown, modeKey);
+}
+function setPolicyPremiumYear(yearly) {
+  const el = document.getElementById('p-premium');
+  const n = Number(yearly) || 0;
+  el.dataset.year = n > 0 ? String(n) : '';
+  el.value = _pfPerPeriod(n);
+  if (window.formatMoneyInput) formatMoneyInput(el);
+  _pfPremiumSync();
+}
+function onPremiumInput() {
+  const el = document.getElementById('p-premium');
+  const y = _pfToYear(parseMoney(el));
+  el.dataset.year = y > 0 ? String(y) : '';
+  _pfPremiumSync();
+}
+/* ป้ายและคำอธิบายใต้ช่องเบี้ย ตามงวดชำระที่เลือก */
+function _pfPremiumSync() {
+  const m = _pfPayMode(), lbl = document.getElementById('p-premium-lbl'), hint = document.getElementById('p-premium-hint');
+  if (lbl) lbl.textContent = 'เบี้ยประกัน (' + _pfPremiumUnit() + ')';
+  if (!hint) return;
+  const y = getPolicyPremiumYear();
+  hint.textContent = !m.perYear ? 'ชำระครั้งเดียว — ไม่นับเป็นเบี้ยต่อปี'
+    : m.months === 12 ? ''
+    : m.key + ' ปีละ ' + m.perYear + ' งวด' + (y > 0 ? ' · สัญญาหลักรวม ' + sumFmt(y) + ' บาท/ปี' : '');
+}
+function onPayModeChange() {
+  const yearly = getPolicyPremiumYear(_pfShownMode);   /* ค่าต่อปีตามงวดชำระเดิม ก่อนแปลงตัวเลขในช่อง */
+  _pfShownMode = _pfPayMode().key;
+  setPolicyPremiumYear(yearly);
+  renderRiders();          /* ช่องเบี้ยของสัญญาเพิ่มเติมเปลี่ยนหน่วยตามงวดชำระด้วย */
+}
+function updateRiderPremium(id, el) {
+  updateRiderField(id, 'premium', _pfToYear(parseMoney(el)));
+}
+function onPolicyStatusChange() {
+  const sel = document.getElementById('p-status'), hint = document.getElementById('p-status-hint');
+  if (!sel || !hint) return;
+  const s = sel.value, live = CALC.policyActive({ status: s });
+  hint.className = 'pf-row-hint' + (live ? '' : ' warn');
+  hint.textContent = s === CALC.POLICY_HOLIDAY ? 'ยังคุ้มครองอยู่ — นับทุนและเบี้ยตามเดิม แต่ไม่มีวันครบกำหนดชำระ'
+    : live ? '' : 'ไม่มีผลบังคับ — ยังอยู่ในรายการ แต่ไม่นับในยอดรวมทุนประกัน เบี้ย และการแจ้งเตือน';
+}
+/* รายชื่อตัวแทนที่เคยกรอก (ทุกลูกค้า) + ชื่อผู้ใช้ที่ล็อกอิน — ให้เลือกแทนการพิมพ์ซ้ำ */
+function _pfAgentOptions() {
+  const dl = document.getElementById('p-agent-list');
+  if (!dl) return;
+  const u = getCurrentUser() || {}, names = [];
+  const add = n => { n = String(n || '').trim(); if (n && names.indexOf(n) < 0) names.push(n); };
+  add([u.firstName, u.lastName].filter(Boolean).join(' '));
+  ((u.data || {}).clients || []).forEach(c => (c.policies || []).forEach(p => add(p.agent)));
+  dl.innerHTML = names.map(n => '<option value="' + _scanEsc(n) + '"></option>').join('');
 }
 
 /* ════════════════════════════════════════════════════
@@ -3883,6 +4123,13 @@ function adjustStandardFieldsForType(type) {
     const disRow = disInput.closest('.pf-row');
     if (disRow) disRow.style.display = isPA ? 'none' : '';
     if (isPA) disInput.value = '';
+  }
+  /* เจ็บป่วยระยะสุดท้าย — เป็นผลประโยชน์ของแบบประกันชีวิต/สุขภาพ ซ่อนเมื่อเป็น PA เช่นเดียวกับทุพพลภาพ */
+  const termInput = document.getElementById('p-terminal');
+  if (termInput) {
+    const termRow = termInput.closest('.pf-row');
+    if (termRow) termRow.style.display = isPA ? 'none' : '';
+    if (isPA) termInput.value = '';
   }
 
   // 3. Insert/show "ค่ารักษาพยาบาล" row for PA
@@ -4141,9 +4388,9 @@ function renderRiderCommonFields(r) {
         oninput="updateRiderField('${id}','coverToAge',this.value)">
     </div>
     <div class="pf-row">
-      <label>เบี้ยประกันต่อปี</label>
-      <input class="money-fmt" inputmode="decimal" value="${r.premium || ''}"
-        onchange="updateRiderField('${id}','premium',parseMoney(this))">
+      <label>เบี้ยประกัน${_pfPremiumUnit()}</label>
+      <input class="money-fmt" inputmode="decimal" value="${_pfPerPeriod(r.premium)}"
+        onchange="updateRiderPremium('${id}', this)">
     </div>
   `;
 }
@@ -4409,10 +4656,16 @@ function populatePolicyForm(p) {
   setVal('p-number',          p.number);
   setVal('p-name',             p.name);
   setVal('p-company',          p.company);
+  setVal('p-agent',            p.agent);
+  setVal('p-status',           CALC.POLICY_STATUSES.indexOf(p.status) >= 0 ? p.status : CALC.POLICY_ACTIVE);
+  onPolicyStatusChange();
   setVal('p-life-cov',         p.lifeCoverage || (p.pa && p.pa.accidentLifeCoverage) || '');
   setVal('p-disability',       p.disabilityAmount);
+  setVal('p-terminal',         p.terminalAmount);
   setVal('p-cov-up-to-age',    p.covUpToAge);
-  setVal('p-premium',          p.premium);
+  /* งวดชำระต้องตั้งก่อนเบี้ย — ช่องเบี้ย (สัญญาหลักและสัญญาเพิ่มเติม) แสดงเป็นต่องวดของงวดชำระนี้ */
+  setPolicyPayMode(p.payMode);
+  setPolicyPremiumYear(p.premium);
   setVal('p-start',            p.start);
   setVal('p-pay-main',         p.payYearsMain);
   setVal('p-tax-annuity',      p.taxAnnuity ? '1' : '');
@@ -4474,6 +4727,7 @@ function openPolicyFormForEdit(idx) {
   // Open form modal first
   const f = document.getElementById('add-form');
   f.classList.add('open');
+  _pfAgentOptions();
   // Populate
   populatePolicyForm(p);
   // Update save button text
@@ -4485,7 +4739,12 @@ function addPolicy() {
   const name    = document.getElementById('p-name').value.trim();
   const company = document.getElementById('p-company').value.trim();
   const type    = document.getElementById('p-type').value;
-  const premium = parseMoney(document.getElementById('p-premium'));
+  /* เบี้ยที่บันทึก = ต่อปีเสมอ (ช่องแสดงเป็นต่องวดตามงวดชำระ — ดู getPolicyPremiumYear) */
+  const premium = getPolicyPremiumYear();
+  const payMode = _pfPayMode().key;
+  const status  = document.getElementById('p-status').value || CALC.POLICY_ACTIVE;
+  const agent   = document.getElementById('p-agent').value.trim();
+  const terminalAmount = parseMoney(document.getElementById('p-terminal'));
   const number  = document.getElementById('p-number').value.trim();
   const start   = document.getElementById('p-start').value;
   const end     = document.getElementById('p-end').value;
@@ -4597,6 +4856,8 @@ function addPolicy() {
       lifeCoverage, coverage,
       // ─── Phase 3.3 new fields ───
       disabilityAmount, covUpToAge,
+      // ─── งวดชำระ · สถานะ · ตัวแทนที่ดูแล · เจ็บป่วยระยะสุดท้าย (calc.js หมวด 4a) ───
+      payMode, status, agent, terminalAmount,
       // ─── Type-specific (สะสมทรัพย์) ───
       ...(endowmentData ? { endowment: endowmentData } : {}),
       // ─── Type-specific (บำนาญ) ───
@@ -4677,7 +4938,7 @@ function deletePolicy(i) {
 
 function clearPolicyForm() {
   ['p-name','p-company','p-number','p-start','p-end','p-life-cov','p-premium',
-   'p-disability','p-cov-up-to-age',
+   'p-disability','p-cov-up-to-age','p-agent','p-terminal',
    'p-pay-main','p-pay-rider','p-plan-years','p-paid-up',
    'p-rider-health-cov','p-rider-health-prem',
    'p-rider-income-daily','p-rider-income-prem',
@@ -4692,6 +4953,11 @@ function clearPolicyForm() {
   ].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
   document.getElementById('p-type').value = 'ตลอดชีพ';
   document.getElementById('p-error').style.display = 'none';
+  /* งวดชำระ = รายปี · สถานะ = มีผลบังคับ · ล้างค่าต่อปีที่ช่องเบี้ยจำไว้ */
+  setPolicyPayMode('');
+  setPolicyPremiumYear(0);
+  document.getElementById('p-status').value = CALC.POLICY_ACTIVE;
+  onPolicyStatusChange();
   pendingEndorsements = [];
   renderPendingEndorseList();
   document.getElementById('p-endorse-form').style.display = 'none';
@@ -5440,7 +5706,7 @@ function computeLifeNeeds(client, inputs) {
   const totalNeed = Number(inputs.debt||0) + Number(inputs.income||0) * Number(inputs.incomeYears||0)
                   + Number(inputs.edu||0) + Number(inputs.final||0);
   // Current life coverage from policies
-  const policies = client.policies || [];
+  const policies = CALC.activePolicies(client.policies);   /* เฉพาะกรมธรรม์ที่มีผลบังคับ */
   const lifeTypes = ['ทุนชีวิต','สะสมทรัพย์','บำนาญ','Unit Linked','การศึกษา','โรคร้ายแรง','เกษียณ','ลงทุน','ส่งมอบ','ลดหย่อนภาษี'];
   const currentLifeCoverage = policies.reduce((s,p) => {
     if (lifeTypes.includes(p.type)) return s + Number(p.lifeCoverage || 0);
@@ -5590,7 +5856,7 @@ function getCurrentHealthCoverage(client) {
   let dailyRoom = 0;
   let ciCoverage = 0;
 
-  client.policies.forEach(p => {
+  CALC.activePolicies(client.policies).forEach(p => {   /* เฉพาะกรมธรรม์ที่มีผลบังคับ */
     // Health coverage from policy's main type or rider (Phase 3.3 — both legacy + new riders[])
     if (p.type === 'สุขภาพ') totalIPD += Number(p.coverage || 0);
     if (Number(p.riderHealthCov || 0) > 0) totalIPD += Number(p.riderHealthCov);

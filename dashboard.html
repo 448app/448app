@@ -917,7 +917,7 @@ function renderClientStrip() {
   strip.innerHTML = clients.map(c => {
     const initial    = esc((c.firstName || '?').charAt(0));
     const fullName   = ((c.firstName || '') + ' ' + (c.lastName || '')).trim();
-    const pCount     = (c.policies || []).length;
+    const pCount     = CALC.activePolicies(c.policies).length;
     const isActive   = c.id === selectedClientId;
     const activeClass = isActive ? ' active' : '';
     /* รูปลูกค้าอาจเป็น data: (แบบเก่า) หรือ id รูปใน IndexedDB (img_…) → ต้องผ่าน IMG.tag ให้ resolve เป็น URL
@@ -1038,7 +1038,8 @@ function renderGapBars(policies, client) {
 function updateDashboard() {
   const user   = getUser();
   const client = getSelectedClient();
-  const policies = client ? (client.policies || []) : [];
+  /* ยอดสรุปนับเฉพาะกรมธรรม์ที่มีผลบังคับ (CALC หมวด 4a — ชุดเดียวกับหน้าสรุปกรมธรรม์) */
+  const policies = client ? CALC.activePolicies(client.policies) : [];
 
   /* ── Summary panel ── */
   const avatarEl   = document.getElementById('sum-avatar');
@@ -1065,7 +1066,7 @@ function updateDashboard() {
   }
 
   const totalCoverage  = policies.reduce((s, p) => s + primaryCovOf(p), 0);
-  const totalPremium   = policies.reduce((s, p) => s + (Number(p.premium)  || 0), 0);
+  const totalPremium   = policies.reduce((s, p) => s + CALC.premiumYear(p), 0);
 
   coverageEl.textContent = '฿ ' + totalCoverage.toLocaleString('th-TH');
   polEl.textContent      = policies.length + ' ฉบับ';
@@ -1073,8 +1074,8 @@ function updateDashboard() {
 
   /* ── MC Stat cards (totals across ALL clients) ── */
   const allC          = getClients();
-  const allPolicies   = allC.flatMap(c => c.policies || []);
-  const allPremTotal  = allPolicies.reduce((s, p) => s + (Number(p.premium) || 0), 0);
+  const allPolicies   = allC.flatMap(c => CALC.activePolicies(c.policies));
+  const allPremTotal  = allPolicies.reduce((s, p) => s + CALC.premiumYear(p), 0);
 
   const el = id => document.getElementById(id);
   if (el('mc-clients-total'))  el('mc-clients-total').textContent  = allC.length + ' ราย';
@@ -1581,6 +1582,8 @@ function setRenewalTab(days, el) {
    → ไม่เคยเตือน และเตือนเฉพาะวันครบสัญญา ไม่ใช่วันครบกำหนดชำระเบี้ยรายปี) */
 function computePolicyEvents(p, today) {
   const events = [];
+  /* กรมธรรม์ที่ไม่มีผลบังคับแล้ว (ขาดอายุ · เวนคืน/ยกเลิก ฯลฯ) ไม่ต้องเตือนอะไร */
+  if (!CALC.policyActive(p)) return events;
   const startRaw = p.start || p.startDate;
   const start = startRaw ? new Date(startRaw) : null;
   let end = (p.end || p.endDate) ? new Date(p.end || p.endDate) : null;
@@ -1590,17 +1593,17 @@ function computePolicyEvents(p, today) {
   if ((!end || isNaN(end)) && p.renewalDate) end = new Date(p.renewalDate);
   if (end && !isNaN(end)) events.push({ kind: 'end', date: end });
 
-  if (start && !isNaN(start)) {
-    const payYears = Number(p.payYearsMain) || 0;
-    let lastDue = null;   /* งวดสุดท้ายอยู่ก่อนวันนี้ */
-    if (payYears > 0) { lastDue = new Date(start); lastDue.setFullYear(lastDue.getFullYear() + payYears); }
-    else if (end && !isNaN(end)) lastDue = end;
-    const due = new Date(start); due.setFullYear(today.getFullYear());
-    if (due < today) due.setFullYear(today.getFullYear() + 1);
-    if (due > start && (!lastDue || due < lastDue)) events.push({ kind: 'premium', date: due });
+  /* งวดชำระถัดไป — สูตรกลาง CALC.policyDue (ชุดเดียวกับช่อง "ครบกำหนดชำระเบี้ยฯ" ของตารางสรุป): นับตามงวดชำระของกรมธรรม์
+     (รายปี / 6 เดือน / 3 เดือน / รายเดือน) จนครบระยะชำระเบี้ย · หยุดพักชำระเบี้ยและชำระครั้งเดียวไม่มีงวดถัดไป
+     กรมธรรม์รุ่นเก่าที่เก็บวันเริ่มไว้ที่ startDate ใช้ค่านั้นแทน */
+  const pd = CALC.policyDue(p.start ? p : Object.assign({}, p, { start: p.startDate || '' }), _dashIso(today));
+  if (pd.date) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(pd.date);
+    events.push({ kind: 'premium', date: new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])), mode: CALC.payMode(p).key });
   }
   return events;
 }
+function _dashIso(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 
 function renderRenewal() {
   const today = new Date(); today.setHours(0,0,0,0);
@@ -1619,6 +1622,7 @@ function renderRenewal() {
           type:       p.type || '',
           company:    p.company || '',
           kind:       ev.kind,
+          mode:       ev.mode || '',
           endDate:    ev.date,
           days
         });
@@ -1664,7 +1668,7 @@ function renderRenewal() {
     const daysLbl = i.days === 0 ? 'วันนี้!' : i.days === 1 ? 'พรุ่งนี้' : `อีก ${i.days} วัน`;
     const endFmt  = `${i.endDate.getDate()} ${thMonths[i.endDate.getMonth()]} ${i.endDate.getFullYear()+543}`;
     const detail  = [i.policyName, i.company].filter(Boolean).join(' · ');
-    const what    = i.kind === 'premium' ? '💳 ชำระเบี้ย' : '📄 ครบสัญญา';
+    const what    = i.kind === 'premium' ? '💳 ชำระเบี้ย' + (i.mode && i.mode !== 'รายปี' ? ' (' + i.mode + ')' : '') : '📄 ครบสัญญา';
     return `<div class="renewal-item">
       <div class="renewal-dot ${dotCls}"></div>
       <div class="renewal-info">
@@ -1755,7 +1759,8 @@ function checkUpcomingNotifications() {
       computePolicyEvents(p, today0).forEach(ev => {
         const days = Math.ceil((ev.date - today0) / 86400000);
         if (days >= 0 && days <= 7) {
-          const id = 'renewal-' + c.id + '-' + (p.id || p.name || 'pol') + '-' + ev.kind + '-' + ev.date.getFullYear();
+          /* ใช้วันที่เต็ม (ไม่ใช่แค่ปี) — กรมธรรม์ที่ชำระรายเดือน/รายงวดมีหลายงวดในปีเดียวกัน */
+          const id = 'renewal-' + c.id + '-' + (p.id || p.name || 'pol') + '-' + ev.kind + '-' + _dashIso(ev.date);
           if (!sent.includes(id)) {
             showBrowserNotification(
               ev.kind === 'premium' ? `💳 ครบกำหนดชำระเบี้ย (อีก ${days} วัน)` : `🔔 กรมธรรม์ใกล้ครบสัญญา (อีก ${days} วัน)`,

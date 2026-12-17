@@ -735,7 +735,8 @@ function getCurrentLifeCoverage() {
      รายการต้องครบทุกประเภทที่ฟอร์มกรมธรรม์ให้เลือก — เดิมขาด เกษียณ/ลดหย่อนภาษี/ลงทุน/ส่งมอบ
      ทำให้ทุนชีวิตของกรมธรรม์ประเภทนั้นถูกนับเป็น 0 */
   const lifeTypes = ['ชีวิต','ทุนชีวิต','ตลอดชีพ','สะสมทรัพย์','บำนาญ','Unit Linked','การศึกษา','เกษียณ','ลดหย่อนภาษี','ลงทุน','ส่งมอบ'];
-  return c.policies.reduce((s,p) => {
+  /* เฉพาะกรมธรรม์ที่มีผลบังคับ (CALC หมวด 4a) — ฉบับที่ขาดอายุ/เวนคืนแล้วไม่ใช่ทุนชีวิตที่มีอยู่ */
+  return CALC.activePolicies(c.policies).reduce((s,p) => {
     if (lifeTypes.includes(p.type)) {
       return s + Number(p.lifeCoverage || p.coverage || 0);
     }

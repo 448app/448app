@@ -11,8 +11,9 @@
      2. เกษียณ      retirementPlan · retirementAssets · retirementDerived · retirementIncomeAfter · retirement
      3. การศึกษา    EDU_* · eduCostTable · eduStageCost · eduUniLevel · childEducation · childRearing · childTotalCost
      4. ภาษี        TAX_* · taxIncome · taxWages · taxYearOf · taxCapCtx · taxExpenseDetail · taxExpense · taxBracket · taxValue · taxScope · policyPremiums
+        4a กรมธรรม์  PAY_MODES · POLICY_STATUSES · payMode · policyActive · activePolicies · premiumCounts · premiumYear (งวดชำระ / สถานะ)
      5. สุขภาพ/ทุน  HEALTH_ROWS · healthRecommend · healthFromPolicies · healthCalc · coverTarget · setCoverTarget · recommendCoverage · legacyCover
-     6. ตารางสรุปความคุ้มครอง  SUM_COLS · summaryCoverage · summaryDue · policySummary
+     6. ตารางสรุปความคุ้มครอง  SUM_COLS · summaryCoverage · policyDue · summaryDue · policySummary
 */
 (function () {
   if (window.CALC) return;
@@ -529,6 +530,113 @@
   }
 
   /* ═══════════════════════════════════════════════
+     4a. กรมธรรม์: งวดชำระ · สถานะ  (กติกาเดียวกับแอปสรุปกรมธรรม์ของสำนักงาน)
+     · เบี้ยสัญญาหลัก (p.premium) และเบี้ยสัญญาเพิ่มเติม เก็บเป็น "ต่อปี" เสมอ = เบี้ยต่องวด × จำนวนงวดต่อปี
+       → สูตรเดิมทุกหน้าไม่ต้องแปลงหน่วย · ยกเว้น "ชำระครั้งเดียว" เก็บยอดที่ชำระครั้งนั้น และไม่นับเป็นเบี้ยต่อปี
+     · ไม่ได้กรอกงวดชำระ = รายปี · ไม่ได้กรอกสถานะ = มีผลบังคับ → กรมธรรม์ที่บันทึกก่อนมีสองช่องนี้คำนวณเหมือนเดิมทุกอย่าง
+     · "หยุดพักชำระเบี้ย" ยังคุ้มครองอยู่: นับทุนและเบี้ยตามเดิม (เหมือนตารางของสำนักงาน) แต่ไม่มีวันครบกำหนดชำระ
+     · สถานะอื่น (ขาดอายุ · ครบสัญญา · เวนคืน/ยกเลิก · ไม่ผ่านการพิจารณา) = ไม่มีผลบังคับ → ยังอยู่ในรายการ แต่ไม่นับในยอดรวมใด ๆ
+     · "ชำระครบแล้ว" (ครบระยะเวลาชำระเบี้ยของสัญญาหลัก — ช่อง "ระยะเวลาชำระเบี้ย") = ยังคุ้มครอง นับทุนตามเดิม
+       แต่ไม่นับ "เบี้ยสัญญาหลัก" ในยอดรวมใด ๆ (ต่างจากตารางของสำนักงานที่ยังบวกเบี้ยของฉบับที่ชำระครบแล้ว — ผู้ใช้สั่งให้เอาออก 17 ธ.ค. 2569)
+       "เบี้ยสัญญาเพิ่มเติม" ของฉบับนั้นยังนับต่อ (ผู้ใช้เลือก 17 ธ.ค. 2569) จนถึงอายุในช่อง "ชำระเบี้ยถึงอายุ" ของสัญญาเพิ่มเติมแต่ละตัว
+       เทียบกับวันเกิดของลูกค้า — ไม่ได้กรอกอายุ หรือไม่รู้วันเกิด = ถือว่ายังชำระอยู่ (ดู riderPayStop)
+       สัญญาเพิ่มเติมของฉบับที่สัญญาหลักยังชำระอยู่ นับตามเดิมทุกตัว (ยังไม่ได้ดูช่อง "ชำระเบี้ยถึงอายุ" ในกรณีนั้น — แจ้งผู้ใช้ไว้แล้ว)
+  ═══════════════════════════════════════════════ */
+  const POLICY_ACTIVE = 'มีผลบังคับ';
+  const POLICY_HOLIDAY = 'หยุดพักชำระเบี้ย';
+  const POLICY_STATUSES = [POLICY_ACTIVE, POLICY_HOLIDAY, 'ขาดอายุ', 'ครบสัญญา', 'เวนคืน/ยกเลิก', 'ไม่ผ่านการพิจารณา'];
+  const PAY_MODES = [
+    { key: 'รายปี',          per: 'ปี',         perYear: 1,  months: 12 },
+    { key: 'ราย 6 เดือน',    per: '6 เดือน',    perYear: 2,  months: 6 },
+    { key: 'ราย 3 เดือน',    per: '3 เดือน',    perYear: 4,  months: 3 },
+    { key: 'รายเดือน',       per: 'เดือน',      perYear: 12, months: 1 },
+    { key: 'ชำระครั้งเดียว',  per: 'ครั้งเดียว',  perYear: 0,  months: 0 },
+  ];
+  /* รับได้ทั้งกรมธรรม์ (อ่าน p.payMode) และชื่องวดชำระ · ไม่รู้จัก/ว่าง = รายปี */
+  function payMode(p) {
+    const key = (p && typeof p === 'object') ? p.payMode : p;
+    return PAY_MODES.find(m => m.key === key) || PAY_MODES[0];
+  }
+  /* ตัวคูณระหว่าง "เบี้ยต่องวด" กับค่าที่เก็บ: รายเดือน 12 · ราย 3 เดือน 4 · ราย 6 เดือน 2 · รายปี และชำระครั้งเดียว 1 */
+  function payFactor(p) { return payMode(p).perYear || 1; }
+  function policyActive(p) { const s = p && p.status; return !s || s === POLICY_ACTIVE || s === POLICY_HOLIDAY; }
+  function activePolicies(list) { return (list || []).filter(policyActive); }
+  /* งวดแรกตามตารางงวดชำระที่ยังไม่ผ่านวันที่ todayIso — นับจากวันเริ่มกรมธรรม์ทีละงวดตามงวดชำระ (ยังไม่ดูว่าครบระยะชำระเบี้ยหรือยัง)
+     '' = บอกไม่ได้ (ไม่มีวันเริ่ม · ชำระครั้งเดียว) */
+  function scheduleNext(p, todayIso) {
+    const mode = payMode(p);
+    if (!p || !mode.months || !p.start) return '';
+    /* เริ่มไล่จากงวดที่อยู่ก่อนเดือนของวันนี้ 1–2 งวด (งวดก่อนหน้านั้นผ่านไปแล้วแน่นอน) — ทุกหน้าเรียกสูตรนี้กับทุกกรมธรรม์เพื่อรวมเบี้ย
+       กรมธรรม์รายเดือนอายุหลายสิบปีจึงไม่ต้องไล่ทีละงวดตั้งแต่วันเริ่ม */
+    const s = SUM_DATE_RE.exec(p.start), t = SUM_DATE_RE.exec(todayIso || '');
+    const gone = s && t ? (Number(t[1]) - Number(s[1])) * 12 + Number(t[2]) - Number(s[2]) : 0;
+    for (let k = Math.max(1, Math.floor(gone / mode.months) - 1), n = 0; n < 2400; k++, n++) {
+      const d = sumAddMonths(p.start, k * mode.months);
+      if (!d) break;
+      if (d >= todayIso) return d;
+    }
+    return '';
+  }
+  /* งวดชำระถัดไปของสัญญาหลักตามวันที่ล้วน ๆ (ไม่ดูสถานะ) ณ วันที่ todayIso
+     คืน { date:'YYYY-MM-DD' } = งวดถัดไป · { paidUp:true } = ครบระยะเวลาชำระเบี้ยแล้ว (งวดถัดไปไม่อยู่ในระยะชำระ) · {} = บอกไม่ได้
+     (ไม่มีวันเริ่ม · ชำระครั้งเดียว · ไม่ได้กรอกระยะชำระและเลยวันครบสัญญา) — policyDue และ premiumPaidUp ใช้ตัวเดียวกันนี้
+     (วันครบกำหนดเรียงตามลำดับงวดเสมอ จึงดูแค่งวดแรกที่ยังไม่ผ่านวันนี้ว่าเลยระยะชำระหรือยัง) */
+  function nextInstallment(p, todayIso) {
+    const d = scheduleNext(p, todayIso);
+    if (!d) return {};
+    const pay = Number(p.payYearsMain) || 0;
+    const stopAt = pay ? sumAddMonths(p.start, pay * 12) : (p.end || '');
+    if (stopAt && d >= stopAt) return pay ? { paidUp: true } : {};
+    return { date: d };
+  }
+  /* สัญญาหลักชำระเบี้ยครบตามระยะเวลาชำระแล้วหรือยัง (= ช่อง "ครบกำหนดชำระเบี้ยฯ" ขึ้น "ชำระครบแล้ว") — ต้องกรอกวันเริ่มและระยะเวลาชำระเบี้ย
+     ชำระครั้งเดียวไม่เข้าข้อนี้ (มีกติกาของตัวเอง) */
+  function premiumPaidUp(p, todayIso) { return !!nextInstallment(p, todayIso || sumIso(new Date())).paidUp; }
+  /* เบี้ยสัญญาหลักของกรมธรรม์นี้นับเป็นเบี้ยต่อปีหรือไม่ — ต้องมีผลบังคับ ไม่ใช่ชำระครั้งเดียว และยังไม่ชำระครบ · todayIso ไม่ส่ง = วันนี้ */
+  function premiumCounts(p, todayIso) { return policyActive(p) && payMode(p).perYear > 0 && !premiumPaidUp(p, todayIso); }
+  /* เบี้ยสัญญาหลักต่อปีที่นับ (0 เมื่อไม่มีผลบังคับ · ชำระครั้งเดียว · ชำระครบแล้ว) — ใช้แทนการบวก p.premium ตรง ๆ */
+  function premiumYear(p, todayIso) { return premiumCounts(p, todayIso) ? (Number(p && p.premium) || 0) : 0; }
+
+  /* วันเกิดของผู้เอาประกัน: รับได้ทั้งข้อมูลลูกค้า (dob / birthdate) และข้อความวันที่ */
+  function dobOf(who) { return typeof who === 'string' ? who : (who && (who.dob || who.birthdate)) || ''; }
+  /* วันที่สัญญาเพิ่มเติม 1 ตัวหยุดชำระเบี้ย ตามช่อง "ชำระเบี้ยถึงอายุ" (payToAge) ของมัน เทียบกับวันเกิดผู้เอาประกัน
+     · ปีกรมธรรม์ที่ผู้เอาประกันอายุไม่เกินอายุนั้น ณ วันครบรอบกรมธรรม์ ยังต้องชำระ (ทุกงวดของปีกรมธรรม์นั้น)
+       → หยุด ณ วันครบรอบกรมธรรม์แรกที่อายุเกิน = วันครบรอบแรกตั้งแต่วันเกิดครบ (อายุนั้น + 1) ปีเป็นต้นไป
+       เช่น เกิด 10 มี.ค. 2509 · ชำระเบี้ยถึงอายุ 60 · กรมธรรม์เริ่ม 1 พ.ย. → งวด 1 พ.ย. 2569 (อายุ 60) ยังชำระ · หยุดตั้งแต่งวด 1 พ.ย. 2570
+     · '' = บอกไม่ได้ (ไม่ได้กรอกอายุ · ไม่รู้วันเกิด · ไม่มีวันเริ่ม) → ถือว่ายังชำระอยู่ */
+  function riderPayStop(p, r, who) {
+    const n = Number(r && r.payToAge) || 0, dob = dobOf(who);
+    const s = SUM_DATE_RE.exec((p && p.start) || '');
+    if (!(n > 0) || !s || !SUM_DATE_RE.test(dob)) return '';
+    const bday = sumAddMonths(dob, (n + 1) * 12);
+    const b = SUM_DATE_RE.exec(bday);
+    if (!b) return '';
+    for (let k = Math.max(0, Number(b[1]) - Number(s[1]) - 1), i = 0; i < 4; k++, i++) {
+      const d = sumAddMonths(p.start, k * 12);
+      if (d >= bday) return d;
+    }
+    return bday;
+  }
+  /* สัญญาเพิ่มเติมตัวนี้ยังมีงวดที่ต้องชำระหรือไม่ ณ วันที่ todayIso — ดูเฉพาะช่อง "ชำระเบี้ยถึงอายุ" ของมัน (ไม่ดูสถานะ / สัญญาหลัก) */
+  function riderPaying(p, r, todayIso, who) {
+    const stop = riderPayStop(p, r, who);
+    if (!stop) return true;
+    const next = scheduleNext(p, todayIso || sumIso(new Date()));
+    return !next || next < stop;
+  }
+  /* สัญญาเพิ่มเติม (p.riders) ที่เบี้ยยังนับเป็นเบี้ยต่อปี ณ วันที่ todayIso
+     · กรมธรรม์ไม่มีผลบังคับ / ชำระครั้งเดียว → ไม่นับสักตัว · สัญญาหลักยังชำระอยู่ → นับทุกตัวตามเดิม
+     · สัญญาหลักชำระครบแล้ว → นับตัวที่ยังไม่เลย "ชำระเบี้ยถึงอายุ" ของมัน (who = ลูกค้าหรือวันเกิด · ไม่รู้ = นับ) */
+  function ridersCounted(p, todayIso, who) {
+    p = p || {};
+    todayIso = todayIso || sumIso(new Date());
+    const riders = Array.isArray(p.riders) ? p.riders : [];
+    if (!policyActive(p) || !payMode(p).perYear) return [];
+    if (!premiumPaidUp(p, todayIso)) return riders;
+    return riders.filter(r => riderPaying(p, r, todayIso, who));
+  }
+
+  /* ═══════════════════════════════════════════════
      4b. จัดประเภทเบี้ยประกันเพื่อลดหย่อน  (หน้าคำนวณภาษี 🔄 ดึงข้อมูล · สรุปกรมธรรม์ · PDF ใช้ตัวเดียวกัน)
      นิยาม "ประกันสุขภาพ" ประกาศอธิบดีฯ ฉบับที่ 315: รักษาพยาบาล · ชดเชยทุพพลภาพ/สูญเสียอวัยวะจากเจ็บป่วย-บาดเจ็บ ·
      อุบัติเหตุเฉพาะส่วนรักษา/ทุพพลภาพ/สูญเสียอวัยวะ/กระดูกหัก · โรคร้ายแรง · การดูแลระยะยาว
@@ -547,38 +655,84 @@
     if (isNaN(s) || isNaN(e)) return null;
     return (e - s) / (365.25 * 86400000);
   }
-  function policyPremiums(policies) {
-    const out = { life: 0, health: 0, annuity: 0, excluded: 0, total: 0, notes: [], byPolicy: [] };
+  /* เบี้ยของกรมธรรม์ 1 ฉบับแยกตามประเภทลดหย่อน — ไม่ดูสถานะ/งวดชำระ (ตารางสรุปใช้แสดงเบี้ยของแถวที่ไม่นับยอดด้วย) */
+  function premiumBreakdown(p) {
+    p = p || {};
+    const d = { life: 0, health: 0, annuity: 0, excluded: 0, total: 0, reasons: [] };
+    const note = r => { if (!d.reasons.includes(r)) d.reasons.push(r); };
+    const mainPrem = Number(p.premium || 0);
+    if (mainPrem > 0) {
+      if (p.type === 'บำนาญ' || p.taxAnnuity) d.annuity += mainPrem;
+      else if (TAX_HEALTH_TYPES.includes(p.type)) d.health += mainPrem;
+      else if (TAX_EXCLUDED_TYPES.includes(p.type)) { d.excluded += mainPrem; note('เบี้ย PA/อุบัติเหตุ ลดหย่อนไม่ได้ (ยกเว้นส่วนที่บริษัทรับรองเป็นสุขภาพ)'); }
+      else {
+        const term = policyTermYears(p);
+        if (term != null && term < 10) { d.excluded += mainPrem; note('กำหนดเวลาคุ้มครองไม่ถึง 10 ปี ลดหย่อนไม่ได้'); }
+        else d.life += mainPrem;
+      }
+    }
+    const riders = Array.isArray(p.riders) ? p.riders : [];
+    riders.forEach(r => {
+      const prem = Number(r.premium || 0);
+      if (prem <= 0) return;
+      if (RIDER_TAX_CLASS[r.type] === 'health') d.health += prem;
+      else { d.excluded += prem; note((RIDER_TAX_LABEL[r.type] || r.type) + ' ลดหย่อนไม่ได้'); }
+    });
+    if (!riders.length) {   /* กรมธรรม์รุ่นเก่า (ช่องเดี่ยว) */
+      d.health += Number(p.riderHealthPrem || 0) + Number(p.riderCriticalPrem || 0) + Number(p.riderDisabilityPrem || 0);
+      const ex = Number(p.riderIncomePrem || 0) + Number(p.riderAccidentPrem || 0);
+      if (ex > 0) { d.excluded += ex; note('ชดเชยรายได้/อุบัติเหตุ ลดหย่อนไม่ได้'); }
+    }
+    /* ยอดที่บริษัทรับรองเป็นเบี้ยสุขภาพ (เช่น ส่วนรักษาพยาบาลของ PA) — กรอกจากหนังสือรับรอง */
+    const cert = Number(p.taxCertHealth || 0);
+    if (cert > 0) { d.health += cert; d.excluded = Math.max(d.excluded - cert, 0); }
+    d.total = d.life + d.health + d.annuity + d.excluded;
+    return d;
+  }
+  /* เบี้ยต่อปีของกรมธรรม์ 1 ฉบับเฉพาะส่วนที่ "นับ" ณ วันที่ todayIso แยกประเภทลดหย่อน (รูปเดียวกับ premiumBreakdown) — กติกาหมวด 4a
+     · ไม่มีผลบังคับ / ชำระครั้งเดียว → ไม่นับทั้งฉบับ (why 'status' | 'single')
+     · สัญญาหลักชำระครบแล้ว (why 'paidup') → ไม่นับเบี้ยสัญญาหลัก · เบี้ยสัญญาเพิ่มเติมยังนับ เว้นตัวที่เลย "ชำระเบี้ยถึงอายุ" ของมันแล้ว
+       (สัญญาเพิ่มเติมแบบช่องเดี่ยวของกรมธรรม์รุ่นเก่าไม่มีช่องอายุ → นับ) · ยอดที่บริษัทรับรองเป็นสุขภาพใช้ได้ไม่เกินเบี้ยกลุ่ม "ไม่นับ" ที่ยังชำระอยู่
+     · นอกนั้นนับทั้งฉบับ (why '')
+     who = ลูกค้าหรือวันเกิด (ใช้กับ "ชำระเบี้ยถึงอายุ") · เพิ่ม why · off = ยอดที่ไม่นับ (offMain สัญญาหลัก + offRiders สัญญาเพิ่มเติม) */
+  const LEGACY_RIDER_PREMS = ['riderHealthPrem', 'riderCriticalPrem', 'riderDisabilityPrem', 'riderIncomePrem', 'riderAccidentPrem'];
+  function premiumBreakdownAt(p, todayIso, who) {
+    p = p || {};
+    todayIso = todayIso || sumIso(new Date());
+    const main = Number(p.premium) || 0;
+    const full = premiumBreakdown(p);
+    const whole = !policyActive(p) ? 'status' : !payMode(p).perYear ? 'single' : '';
+    if (whole) return { life: 0, health: 0, annuity: 0, excluded: 0, total: 0, reasons: [], why: whole, off: full.total, offMain: main, offRiders: Math.max(full.total - main, 0) };
+    if (!premiumPaidUp(p, todayIso)) return Object.assign(full, { why: '', off: 0, offMain: 0, offRiders: 0 });
+    const riders = Array.isArray(p.riders) ? p.riders : [];
+    const keep = ridersCounted(p, todayIso, who);
+    const part = Object.assign({}, p, { premium: 0, riders: keep, taxCertHealth: 0 });
+    if (riders.length) LEGACY_RIDER_PREMS.forEach(k => { part[k] = 0; });   /* มีสัญญาเพิ่มเติมแบบรายการแล้ว ช่องเดี่ยวรุ่นเก่าไม่ถูกนับอยู่เดิม */
+    const d = premiumBreakdown(part);
+    const cert = Math.min(Number(p.taxCertHealth) || 0, d.excluded);
+    if (cert > 0) { d.health += cert; d.excluded -= cert; }
+    const offRiders = riders.filter(r => keep.indexOf(r) < 0).reduce((s, r) => s + (Number(r.premium) || 0), 0);
+    return Object.assign(d, { why: 'paidup', off: main + offRiders, offMain: main, offRiders: offRiders });
+  }
+  /* เบี้ยต่อปีรวมของรายการกรมธรรม์ แยกประเภทลดหย่อน — นับเฉพาะส่วนที่ยังชำระอยู่ (premiumBreakdownAt · หมวด 4a)
+     byPolicy เรียงตรงกับ policies ที่ส่งเข้ามา · ฉบับที่มีเบี้ยไม่นับ (ทั้งฉบับหรือบางส่วน) มี skipped ('status' | 'single' | 'paidup') + skipReason
+     ('status' / 'single' = 0 ทุกช่อง · 'paidup' = เหลือเฉพาะเบี้ยสัญญาเพิ่มเติมที่ยังนับ)
+     notes = เหตุผลของเบี้ยในช่อง excluded เท่านั้น · skipped[] = ยอดที่ไม่นับของแต่ละฉบับ { name, reason, amount } (แยกไว้ ไม่ปนกับ notes)
+     todayIso = วันที่ใช้ตัดสินว่าชำระครบแล้ว (ไม่ส่ง = วันนี้) · who = ลูกค้าหรือวันเกิด (ใช้กับ "ชำระเบี้ยถึงอายุ" ของสัญญาเพิ่มเติม) */
+  function policyPremiums(policies, todayIso, who) {
+    todayIso = todayIso || sumIso(new Date());
+    const out = { life: 0, health: 0, annuity: 0, excluded: 0, total: 0, notes: [], skipped: [], byPolicy: [] };
     (policies || []).forEach((p, i) => {
-      const d = { life: 0, health: 0, annuity: 0, excluded: 0, reasons: [] };
-      const note = r => { if (!d.reasons.includes(r)) d.reasons.push(r); };
-      const mainPrem = Number(p.premium || 0);
+      p = p || {};
       const name = p.name || p.type || ('กรมธรรม์ ' + (i + 1));
-      if (mainPrem > 0) {
-        if (p.type === 'บำนาญ' || p.taxAnnuity) d.annuity += mainPrem;
-        else if (TAX_HEALTH_TYPES.includes(p.type)) d.health += mainPrem;
-        else if (TAX_EXCLUDED_TYPES.includes(p.type)) { d.excluded += mainPrem; note('เบี้ย PA/อุบัติเหตุ ลดหย่อนไม่ได้ (ยกเว้นส่วนที่บริษัทรับรองเป็นสุขภาพ)'); }
-        else {
-          const term = policyTermYears(p);
-          if (term != null && term < 10) { d.excluded += mainPrem; note('กำหนดเวลาคุ้มครองไม่ถึง 10 ปี ลดหย่อนไม่ได้'); }
-          else d.life += mainPrem;
-        }
+      const d = premiumBreakdownAt(p, todayIso, who);
+      if (d.why) {
+        const reason = d.why === 'single' ? 'ชำระครั้งเดียว ไม่นับเป็นเบี้ยต่อปี (ลดหย่อนได้เฉพาะปีที่ชำระ)'
+          : d.why === 'status' ? 'สถานะ “' + p.status + '” ไม่นับเบี้ย'
+          : (d.total > 0 ? 'สัญญาหลักชำระเบี้ยครบแล้ว นับเฉพาะเบี้ยสัญญาเพิ่มเติม' : 'ชำระเบี้ยครบแล้ว ไม่นับเป็นเบี้ยต่อปี') + ' (ถ้างวดสุดท้ายชำระในปีภาษีนี้ ให้กรอกเบี้ยเอง)';
+        if (d.off > 0) out.skipped.push({ name, reason, amount: d.off });
+        d.skipped = d.why; d.skipReason = reason;
       }
-      const riders = Array.isArray(p.riders) ? p.riders : [];
-      riders.forEach(r => {
-        const prem = Number(r.premium || 0);
-        if (prem <= 0) return;
-        if (RIDER_TAX_CLASS[r.type] === 'health') d.health += prem;
-        else { d.excluded += prem; note((RIDER_TAX_LABEL[r.type] || r.type) + ' ลดหย่อนไม่ได้'); }
-      });
-      if (!riders.length) {   /* กรมธรรม์รุ่นเก่า (ช่องเดี่ยว) */
-        d.health += Number(p.riderHealthPrem || 0) + Number(p.riderCriticalPrem || 0) + Number(p.riderDisabilityPrem || 0);
-        const ex = Number(p.riderIncomePrem || 0) + Number(p.riderAccidentPrem || 0);
-        if (ex > 0) { d.excluded += ex; note('ชดเชยรายได้/อุบัติเหตุ ลดหย่อนไม่ได้'); }
-      }
-      /* ยอดที่บริษัทรับรองเป็นเบี้ยสุขภาพ (เช่น ส่วนรักษาพยาบาลของ PA) — กรอกจากหนังสือรับรอง */
-      const cert = Number(p.taxCertHealth || 0);
-      if (cert > 0) { d.health += cert; d.excluded = Math.max(d.excluded - cert, 0); }
       d.reasons.forEach(r => out.notes.push({ name, reason: r }));
       out.byPolicy.push(d);
       out.life += d.life; out.health += d.health; out.annuity += d.annuity; out.excluded += d.excluded;
@@ -646,7 +800,7 @@
   function healthFromPolicies(client) {
     const out = {};
     const add = (k, v) => { const n = Number(v || 0); if (n > 0) out[k] = (out[k] || 0) + n; };
-    ((client && client.policies) || []).forEach(p => {
+    activePolicies(client && client.policies).forEach(p => {   /* เฉพาะกรมธรรม์ที่มีผลบังคับ (หมวด 4a) */
       const riders = Array.isArray(p.riders) ? p.riders : [];
       riders.forEach(r => {
         if (r.type === 'medical') { add('roomMeal', r.roomMeal); add('perVisit', r.perVisit); add('opdPerVisit', r.opdPerVisit); add('opdPerYear', r.opdPerYear); }
@@ -798,7 +952,7 @@
   /* ทุนชีวิตที่จะส่งต่อให้ทายาท = ทุนชีวิตรวมของกรมธรรม์ทุกแบบที่จ่ายเมื่อเสียชีวิต (ไม่นับสุขภาพ/โรคร้ายแรง/PA/อุบัติเหตุ) */
   const LIFE_TYPES = ['ชีวิต', 'ทุนชีวิต', 'ตลอดชีพ', 'สะสมทรัพย์', 'บำนาญ', 'Unit Linked', 'การศึกษา', 'เกษียณ', 'ลดหย่อนภาษี', 'ลงทุน', 'ส่งมอบ'];
   function legacyCover(client) {
-    const pols = ((client && client.policies) || []).filter(p => LIFE_TYPES.includes(p.type) && Number(p.lifeCoverage || p.coverage || 0) > 0);
+    const pols = activePolicies(client && client.policies).filter(p => LIFE_TYPES.includes(p.type) && Number(p.lifeCoverage || p.coverage || 0) > 0);
     return { cover: sum(pols, p => p.lifeCoverage || p.coverage), count: pols.length, legacyTypeCount: pols.filter(p => p.type === 'ส่งมอบ').length };
   }
 
@@ -808,26 +962,32 @@
   /* คอลัมน์ตามตารางของสำนักงาน (แอปสรุปกรมธรรม์) · cov = คอลัมน์ความคุ้มครอง (มียอดรวม)
      w = ความกว้างที่พอดีเนื้อหาเมื่อตัวอักษร 11px (ผลรวม ÷ 11 = ความกว้างตารางเป็น em — หน้าใช้ย่อ/ขยายตัวอักษรให้ตารางพอดีกล่อง)
      card = ชื่อเต็มบนการ์ดจอแคบ · hint = คำอธิบายเมื่อชี้ที่หัวคอลัมน์
-     ไม่มี "เจ็บป่วยระยะสุดท้าย" และ "ตัวแทนที่ดูแล" เพราะแอปนี้ไม่มีช่องกรอกสองเรื่องนี้
-     "บริษัท" แสดงเฉพาะเมื่อมีมากกว่า 1 บริษัท · "อื่น ๆ" แสดงเฉพาะเมื่อมีรายการ และไม่รวมยอด (เป็นคนละประเภทกัน) — ดู policySummary */
+     คอลัมน์ที่แสดงเฉพาะเมื่อมีข้อมูล (optional — ดู policySummary): "บริษัท" เมื่อมีมากกว่า 1 บริษัท · "ตัวแทนที่ดูแล" และ
+     "เจ็บป่วยระยะสุดท้าย" เมื่อมีกรมธรรม์ที่กรอกไว้ · "เบี้ยฯ รายงวด" เมื่อมีกรมธรรม์ที่ไม่ได้ชำระรายปี ·
+     "อื่น ๆ" เมื่อมีรายการ และไม่รวมยอด (เป็นคนละประเภทกัน) */
   const SUM_COLS = [
     { key: 'no',        title: 'ลำดับ',                w: 26 },
-    { key: 'company',   title: 'บริษัท',               w: 46 },
+    { key: 'company',   title: 'บริษัท',               w: 46, optional: true },
     { key: 'number',    title: 'เลข\nกรมธรรม์',        w: 70 },
     { key: 'plan',      title: 'แบบประกัน',            w: 92 },
+    { key: 'agent',     title: 'ตัวแทน\nที่ดูแล',       w: 56, optional: true },
     { key: 'start',     title: 'วันที่เริ่ม\nกธ.',       w: 55 },
     { key: 'end',       title: 'วันครบ\nสัญญา',        w: 55 },
-    { key: 'due',       title: 'ครบกำหนด\nชำระเบี้ยฯ',  w: 56, hint: 'วันครบรอบกรมธรรม์ครั้งถัดไป (ถือว่าชำระเบี้ยรายปี) จนครบระยะเวลาชำระเบี้ย' },
+    { key: 'due',       title: 'ครบกำหนด\nชำระเบี้ยฯ',  w: 56, hint: 'วันครบกำหนดชำระเบี้ยงวดถัดไปตามงวดชำระของกรมธรรม์ จนครบระยะเวลาชำระเบี้ย' },
     { key: 'life',  cov: true, title: 'ทุนประกัน',      w: 65 },
     { key: 'tpd',   cov: true, title: 'ทุพพลภาพ',       w: 58 },
     { key: 'death', cov: true, title: 'มรณ/\nมะเร็ง',   w: 52, hint: 'เงินชดเชยกรณีเสียชีวิตของสัญญาเพิ่มเติมโรคร้ายแรง' },
+    { key: 'term',  cov: true, title: 'เจ็บป่วย\nระยะสุดท้าย', w: 56, optional: true, card: 'เจ็บป่วยระยะสุดท้าย' },
     { key: 'room',  cov: true, title: 'ค่าห้อง',        w: 44, unit: '/วัน' },
     { key: 'ai',    cov: true, title: 'AI',             w: 58, hint: 'อุบัติเหตุ (เสียชีวิตจากอุบัติเหตุ)', card: 'อุบัติเหตุ (AI)' },
     { key: 'ci',    cov: true, title: 'CI/ECIR',        w: 58, hint: 'โรคร้ายแรง (ระยะรุนแรง)', card: 'โรคร้ายแรง (CI)' },
     { key: 'hb',    cov: true, title: 'HB',             w: 44, unit: '/วัน', hint: 'ชดเชยรายวันเมื่อนอนโรงพยาบาล', card: 'ชดเชยรายวัน (HB)' },
     { key: 'med',   cov: true, title: 'ค่ารักษา\nเหมาจ่าย', w: 60 },
     { key: 'other', cov: true, title: 'อื่น ๆ',         w: 68, optional: true, noTotal: true },
-    { key: 'premMonth', title: 'เบี้ยฯ\nเฉลี่ย\nต่อเดือน', w: 52, hint: 'เบี้ยต่อปี ÷ 12' },
+    /* เบี้ยรายเดือน: ทุกฉบับชำระรายปี → "เฉลี่ยต่อเดือน" (เบี้ยต่อปี ÷ 12 เหมือนเดิม) · มีฉบับที่ไม่ได้ชำระรายปี → "รายงวด" แบบตารางของสำนักงาน
+       (เบี้ยต่องวดจริง + งวดชำระใต้ตัวเลข · ฉบับที่ชำระรายปีเป็น "-") — แสดงทีละคอลัมน์ ไม่แสดงพร้อมกัน */
+    { key: 'premMonth', title: 'เบี้ยฯ\nเฉลี่ย\nต่อเดือน', w: 52, optional: true, hint: 'เบี้ยต่อปี ÷ 12' },
+    { key: 'premInst',  title: 'เบี้ยฯ\nรายงวด',        w: 58, optional: true, hint: 'เบี้ยต่องวดของกรมธรรม์ที่ไม่ได้ชำระรายปี (สัญญาหลัก + สัญญาเพิ่มเติม) — งวดชำระอยู่ใต้ตัวเลข', card: 'เบี้ยฯ รายงวด' },
     { key: 'premYear',  title: 'เบี้ยฯ\n(รายปี)',       w: 60, hint: 'เบี้ยสัญญาหลัก + สัญญาเพิ่มเติม ต่อปี' },
   ];
   const SUM_TH_MONTHS = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
@@ -843,11 +1003,14 @@
   }
   function sumIso(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function sumParse(iso) { const m = SUM_DATE_RE.exec(iso || ''); return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null; }
-  function sumAddYears(iso, n) {
+  /* บวกเดือนจากวันตั้งต้น — วันที่เกินวันสุดท้ายของเดือนปลายทางปัดลงเป็นวันสุดท้าย (31 ม.ค. + 1 เดือน = 28/29 ก.พ.) */
+  function sumAddMonths(iso, n) {
     const m = SUM_DATE_RE.exec(iso || '');
     if (!m) return '';
-    const y = Number(m[1]) + n, last = new Date(y, Number(m[2]), 0).getDate();
-    return y + '-' + m[2] + '-' + String(Math.min(Number(m[3]), last)).padStart(2, '0');
+    const t = Number(m[1]) * 12 + Number(m[2]) - 1 + n;
+    const y = Math.floor(t / 12), mo = t - y * 12;
+    const last = new Date(y, mo + 1, 0).getDate();
+    return y + '-' + String(mo + 1).padStart(2, '0') + '-' + String(Math.min(Number(m[3]), last)).padStart(2, '0');
   }
   function sumFmt(n) { return Number(n).toLocaleString('th-TH', { maximumFractionDigits: 2 }); }
 
@@ -861,7 +1024,7 @@
      สัญญาเพิ่มเติมลงคอลัมน์ตามชนิด · กรมธรรม์รุ่นเก่า (ช่องเดี่ยว) ใช้เมื่อไม่มีสัญญาเพิ่มเติมชนิดนั้น */
   function summaryCoverage(p) {
     p = p || {};
-    const cov = { life: [], tpd: [], death: [], room: [], ai: [], ci: [], hb: [], med: [], other: [] };
+    const cov = { life: [], tpd: [], death: [], term: [], room: [], ai: [], ci: [], hb: [], med: [], other: [] };
     const add = (k, amount, note, unit) => {
       amount = Number(amount) || 0;
       if (amount > 0) cov[k].push({ amount: amount, note: String(note || '').trim(), unit: unit || '' });
@@ -886,6 +1049,7 @@
     if (p.type === 'PA' && p.pa) add('other', p.pa.medicalCoverage, 'ค่ารักษาอุบัติเหตุ');
 
     add('tpd', p.disabilityAmount);
+    add('term', p.terminalAmount);   /* เจ็บป่วยระยะสุดท้าย — ช่องของสัญญาหลัก */
     /* ชื่อสัญญาเพิ่มเติมแสดงในคอลัมน์หลักของมัน (ค่ารักษา · CI) — คอลัมน์รอง (ค่าห้อง · มรณ/มะเร็ง) แสดงเฉพาะตัวเลข ไม่ซ้ำชื่อ */
     of('disability').forEach(r => add('tpd', r.disabilityAmt, r.name));
     of('critical').forEach(r => add('death', r.ciDeath));
@@ -907,23 +1071,33 @@
     return cov;
   }
 
-  /* ช่อง "ครบกำหนดชำระเบี้ยฯ": วันครบรอบกรมธรรม์ครั้งถัดไป (แอปนี้ไม่มีงวดชำระ จึงถือว่าชำระรายปี)
-     หยุดเมื่อครบระยะเวลาชำระเบี้ยของสัญญาหลัก — ไม่ได้กรอกระยะชำระ ใช้วันครบสัญญาแทน */
-  function summaryDue(p, todayIso) {
-    if (!p || !p.start) return '-';
-    const pay = Number(p.payYearsMain) || 0;
-    const stopAt = pay ? sumAddYears(p.start, pay) : (p.end || '');
-    for (let k = 1; k <= 120; k++) {
-      const d = sumAddYears(p.start, k);
-      if (stopAt && d >= stopAt) return pay ? 'ชำระครบแล้ว' : '-';
-      if (d >= todayIso) return sumShortDate(d);
-    }
-    return '-';
+  /* งวดชำระเบี้ยถัดไปของกรมธรรม์ → { date: 'YYYY-MM-DD' (ว่าง = ไม่มีงวดที่ต้องชำระ), text: ข้อความในช่อง "ครบกำหนดชำระเบี้ยฯ" }
+     กติกาเดียวกับแอปสรุปกรมธรรม์ของสำนักงาน (dueText_ / nextDue_):
+     · นับจากวันเริ่มกรมธรรม์ทีละงวดตามงวดชำระ (รายปี 12 เดือน · ราย 6 เดือน · ราย 3 เดือน · รายเดือน) เอางวดแรกที่ยังไม่ผ่านวันนี้
+     · หยุดเมื่อครบระยะเวลาชำระเบี้ยของสัญญาหลัก → "ชำระครบแล้ว" · ไม่ได้กรอกระยะชำระ ใช้วันครบสัญญาแทน → "-"
+     · ชำระครั้งเดียว → "ชำระครบแล้ว" (ยังไม่ถึงวันเริ่มกรมธรรม์ = วันเริ่ม) · หยุดพักชำระเบี้ย / ไม่มีผลบังคับ → ชื่อสถานะ
+     หน้าแดชบอร์ดใช้ date ชุดเดียวกันนี้เตือนครบกำหนดชำระ */
+  function policyDue(p, todayIso) {
+    todayIso = todayIso || sumIso(new Date());
+    if (!p) return { date: '', text: '-' };
+    if (p.status === POLICY_HOLIDAY || !policyActive(p)) return { date: '', text: String(p.status) };
+    const mode = payMode(p);
+    if (!mode.months) return (p.start && p.start > todayIso) ? { date: p.start, text: sumShortDate(p.start) } : { date: '', text: 'ชำระครบแล้ว' };
+    const n = nextInstallment(p, todayIso);   /* หมวด 4a — ตัวเดียวกับที่ตัดสินว่าเบี้ยยังนับในยอดรวมหรือไม่ */
+    return n.date ? { date: n.date, text: sumShortDate(n.date) } : { date: '', text: n.paidUp ? 'ชำระครบแล้ว' : '-' };
   }
+  function summaryDue(p, todayIso) { return policyDue(p, todayIso).text; }
 
   /* ข้อมูลของตารางสรุป (ไม่แตะหน้าจอ) — opts.today = 'YYYY-MM-DD' (ไม่ส่ง = วันนี้) · opts.families = รายการครอบครัวของตัวแทน (หาชื่อแถบครอบครัว)
-     คืน { cols, rows, familyName, personName, singleCompany, today, total{cov,premYear,premMonth}, statsLine }
-     เบี้ยต่อปีของแต่ละแถว = สัญญาหลัก + สัญญาเพิ่มเติม (policyPremiums สูตรเดียวกับหน้าภาษี) */
+     คืน { cols, rows, familyName, personName, singleCompany, today, activeCount, inactiveCount, paidUpCount,
+           total{cov,premYear,premMonth,premInst[{mode,amount}]}, statsLine }
+     แต่ละแถว: เบี้ยต่อปี = สัญญาหลัก + สัญญาเพิ่มเติม (premiumBreakdown สูตรเดียวกับหน้าภาษี) · premInst = เบี้ยต่องวดเมื่อไม่ได้ชำระรายปี
+     (premMode = ชื่องวดชำระ) · inactive = ไม่มีผลบังคับ → แถวยังแสดงตัวเลขของมัน แต่ไม่นับในแถวรวม (แบบตารางของสำนักงาน)
+     · paidUp = มีผลบังคับแต่สัญญาหลักชำระเบี้ยครบแล้ว → ทุนยังนับ · เบี้ยสัญญาหลัก (และสัญญาเพิ่มเติมที่เลยอายุชำระเบี้ย) ไม่นับในแถวรวม
+       เบี้ยสัญญาเพิ่มเติมที่ยังชำระอยู่ยังนับ (กติกาหมวด 4a · premiumBreakdownAt — ใช้วันเกิดของ client)
+     · premCount = เบี้ยต่อปีของแถวที่นับในแถวรวม (แถวปกติ = premYear · ชำระครบแล้ว = เฉพาะสัญญาเพิ่มเติมที่ยังนับ · ไม่มีผลบังคับ/ชำระครั้งเดียว = 0)
+       premCountInst = ส่วนที่นับต่องวด (ชำระรายปี = 0 เหมือน premInst) · premOff = เบี้ยของแถวชำระครบแล้วที่ไม่นับ (แสดงสีจาง)
+     · counted = แถวนี้ยังมีเบี้ยที่นับในยอดรวมต่อปี */
   function policySummary(policies, client, opts) {
     opts = opts || {};
     const todayIso = opts.today || sumIso(new Date());
@@ -931,30 +1105,55 @@
     const soon = new Date(today); soon.setDate(soon.getDate() + 90);
     const soonIso = sumIso(soon);
     const rows = (policies || []).map((p, i) => {
-      const total = policyPremiums([p]).total;
-      const main = Number(p.premium) || 0;
+      p = p || {};
+      const sched = premiumBreakdown(p).total;      /* ค่าที่เก็บ: ต่อปี (ชำระครั้งเดียว = ยอดครั้งนั้น) */
+      const mode = payMode(p);
+      const active = policyActive(p);
+      const paidUp = active && mode.perYear > 0 && premiumPaidUp(p, todayIso);
+      const total = mode.perYear ? sched : 0;
+      const main = mode.perYear ? (Number(p.premium) || 0) : 0;
+      const cnt = premiumBreakdownAt(p, todayIso, client).total;   /* ส่วนที่นับในแถวรวม */
       const expired = !!p.end && p.end < todayIso;
-      const expiring = !!p.end && !expired && p.end <= soonIso;
+      const expiring = active && !!p.end && !expired && p.end <= soonIso;
       return {
         i: i, no: i + 1, company: String(p.company || ''), number: String(p.number || ''), name: String(p.name || ''), type: String(p.type || ''),
+        agent: String(p.agent || '').trim(),
+        status: active && p.status !== POLICY_HOLIDAY ? '' : String(p.status), inactive: !active, holiday: p.status === POLICY_HOLIDAY,
         start: sumShortDate(p.start), end: sumShortDate(p.end), expired: expired, expiring: expiring,
         daysLeft: expiring ? Math.round((sumParse(p.end) - today) / 86400000) : null,
-        due: expired ? 'ครบสัญญาแล้ว' : summaryDue(p, todayIso),
+        due: !active ? String(p.status) : expired ? 'ครบสัญญาแล้ว' : summaryDue(p, todayIso),
         cov: summaryCoverage(p),
         premYear: total, premMain: main, premRiders: Math.max(total - main, 0), premMonth: total / 12,
+        premMode: mode.key, premInst: mode.months === 12 ? 0 : sched / (mode.perYear || 1),
+        premCount: cnt, premCountInst: mode.months === 12 ? 0 : cnt / (mode.perYear || 1), premOff: paidUp ? Math.max(total - cnt, 0) : 0,
+        paidUp: paidUp, counted: cnt > 0 || (active && mode.perYear > 0 && !paidUp),
       };
     });
-    const hasOther = rows.some(r => r.cov.other.length);
+    const live = rows.filter(r => !r.inactive);
+    const hasInst = rows.some(r => r.premInst > 0);
     /* คอลัมน์ "บริษัท" แสดงเมื่อกรมธรรม์มาจากมากกว่า 1 บริษัท (หรือบางฉบับไม่ได้กรอก) — บริษัทเดียวกันทั้งหมดบอกไว้ที่บรรทัดสรุปแทน แบบตารางของสำนักงาน */
     const coKeys = rows.map(r => r.company.trim().toLowerCase());
     const showCompany = new Set(coKeys).size > 1;
     const singleCompany = !showCompany && coKeys[0] ? rows[0].company.trim() : '';
-    const cols = SUM_COLS.filter(c => c.key === 'company' ? showCompany : (!c.optional || hasOther));
+    const show = {
+      company: showCompany,
+      agent: rows.some(r => r.agent),
+      term: rows.some(r => r.cov.term.length),
+      other: rows.some(r => r.cov.other.length),
+      premMonth: !hasInst,
+      premInst: hasInst,
+    };
+    const cols = SUM_COLS.filter(c => !c.optional || show[c.key]);
     const totalCov = {};
     cols.filter(c => c.cov && !c.noTotal).forEach(c => {
-      totalCov[c.key] = rows.reduce((s, r) => s + r.cov[c.key].reduce((a, e) => a + e.amount, 0), 0);
+      totalCov[c.key] = live.reduce((s, r) => s + r.cov[c.key].reduce((a, e) => a + e.amount, 0), 0);
     });
-    const premYear = rows.reduce((s, r) => s + r.premYear, 0);
+    const premYear = rows.reduce((s, r) => s + r.premCount, 0);
+    /* ยอดรวม "รายงวด" แยกตามงวดชำระ (รายเดือนรวมกับรายเดือน) — ไม่บวกข้ามงวด และไม่รวมชำระครั้งเดียว */
+    const premInst = PAY_MODES.filter(m => m.months && m.months !== 12)
+      .map(m => ({ mode: m.key, amount: rows.reduce((s, r) => s + (r.premMode === m.key ? r.premCountInst : 0), 0) }))
+      .filter(g => g.amount > 0)
+      .sort((a, b) => payMode(a.mode).months - payMode(b.mode).months);
     let familyName = '';
     if (client && client.familyId) {
       const fam = (opts.families || []).find(f => f && f.id === client.familyId);
@@ -963,11 +1162,18 @@
     const full = client ? [client.firstName, client.lastName].filter(Boolean).join(' ') : '';
     const personName = !full ? 'ลูกค้า'
       : /^(คุณ|นาย|นางสาว|นาง|น\.ส\.|ด\.ช\.|ด\.ญ\.|เด็กชาย|เด็กหญิง|ดร\.|mr\.?|mrs\.?|ms\.?|miss)\s*/i.test(full) ? full : 'คุณ' + full;
+    const inactiveCount = rows.length - live.length;
     return {
       cols: cols, rows: rows, familyName: familyName, personName: personName, singleCompany: singleCompany, today: todayIso,
-      total: { cov: totalCov, premYear: premYear, premMonth: premYear / 12 },
-      statsLine: 'กรมธรรม์ ' + rows.length + ' ฉบับ' + (singleCompany ? ' · บริษัท ' + singleCompany : '') +
-        ' · เบี้ยรวมประมาณ ' + sumFmt(Math.round(premYear)) + ' บาท/ปี · ข้อมูล ณ วันที่ ' + sumLongDate(todayIso),
+      activeCount: live.length, inactiveCount: inactiveCount,
+      paidUpCount: rows.filter(r => r.premOff > 0).length,   /* ฉบับที่ชำระครบแล้วและมีเบี้ยที่ถูกตัดออกจากยอดรวม (หมายเหตุใต้ตาราง) */
+      total: { cov: totalCov, premYear: premYear, premMonth: premYear / 12, premInst: premInst },
+      /* กรมธรรม์ที่ไม่มีผลบังคับ และค่าเฉลี่ยต่อเดือน (เมื่อคอลัมน์ "เฉลี่ยต่อเดือน" ถูกแทนด้วย "รายงวด") บอกไว้ที่บรรทัดนี้ */
+      statsLine: 'กรมธรรม์ ' + rows.length + ' ฉบับ' + (inactiveCount ? ' (มีผลบังคับ ' + live.length + ' ฉบับ)' : '') +
+        (singleCompany ? ' · บริษัท ' + singleCompany : '') +
+        ' · เบี้ยรวมประมาณ ' + sumFmt(Math.round(premYear)) + ' บาท/ปี' +
+        (hasInst && premYear > 0 ? ' (เฉลี่ยเดือนละ ' + sumFmt(Math.round(premYear / 12)) + ' บาท)' : '') +
+        ' · ข้อมูล ณ วันที่ ' + sumLongDate(todayIso),
     };
   }
 
@@ -980,9 +1186,11 @@
     eduCostTable, eduStageCost, eduUniLevel, eduAssetPerChild, simulateEduSavings, childEducation, sumYearlyCostByCategory, childRearing, childTotalCost,
     TAX_BRACKETS, TAX_CAPS, TAX_DEFAULTS, TAX_RET_GROUP, TAX_INCOME_KEYS, taxIncome, taxWages, taxYearNow, taxYearOf, ssoCap, taxCapCtx,
     taxExpenseDetail, taxExpense, taxBracket, taxValue, taxScope,
-    TAX_HEALTH_TYPES, TAX_EXCLUDED_TYPES, RIDER_TAX_CLASS, RIDER_TAX_LABEL, policyTermYears, policyPremiums,
+    POLICY_ACTIVE, POLICY_HOLIDAY, POLICY_STATUSES, PAY_MODES, payMode, payFactor, policyActive, activePolicies,
+    nextInstallment, premiumPaidUp, premiumCounts, premiumYear, riderPayStop, riderPaying, ridersCounted,
+    TAX_HEALTH_TYPES, TAX_EXCLUDED_TYPES, RIDER_TAX_CLASS, RIDER_TAX_LABEL, policyTermYears, premiumBreakdown, premiumBreakdownAt, policyPremiums,
     HEALTH_ROWS, HEALTH_TIER, hospitalTier, healthRecommend, healthFromPolicies, healthCalc,
     COVER_TARGETS, coverTarget, setCoverTarget, recommendCoverage, LIFE_TYPES, legacyCover,
-    SUM_COLS, SUM_LIFE_TYPES, sumShortDate, sumLongDate, sumFmt, summaryCoverage, summaryDue, policySummary,
+    SUM_COLS, SUM_LIFE_TYPES, sumShortDate, sumLongDate, sumFmt, summaryCoverage, policyDue, summaryDue, policySummary,
   };
 })();

@@ -1639,12 +1639,20 @@
      Phase 3.3 schema-aware insurance premium calculation
      รวมเบี้ยจาก policies main type + riders[]
   ═══════════════════════════════════════════ */
-  function computeInsurancePremiumsFromPolicies(policies) {
+  function computeInsurancePremiumsFromPolicies(policies, client) {
     /* สูตรกลาง CALC.policyPremiums (= สรุปกรมธรรม์/PDF): ค่ารักษา/โรคร้ายแรง/ทุพพลภาพ → สุขภาพ · ชดเชยรายได้/อุบัติเหตุ → ไม่นับ
        · PA/อุบัติเหตุ ไม่นับ (เว้นแต่ยอดที่บริษัทรับรองเป็นสุขภาพ) · บำนาญ (หรือติ๊กแบบบำนาญ) → บำนาญ · ที่เหลือ → ชีวิต เมื่อคุ้มครอง ≥ 10 ปี
-       (เดิมหน้านี้นับโรคร้ายแรง/ชดเชยรายได้/ทุพพลภาพเป็นชีวิต และไม่ตรงกับหน้าสรุปกรมธรรม์) */
-    const pp = CALC.policyPremiums(policies || []);
-    return { lifePrem: pp.life, healthPrem: pp.health, annuityPrem: pp.annuity, excludedPrem: pp.excluded, notes: pp.notes };
+       (เดิมหน้านี้นับโรคร้ายแรง/ชดเชยรายได้/ทุพพลภาพเป็นชีวิต และไม่ตรงกับหน้าสรุปกรมธรรม์)
+       client = เจ้าของกรมธรรม์ (ไม่ส่ง = ลูกค้าที่เลือกอยู่) — วันเกิดใช้ตัดสิน “ชำระเบี้ยถึงอายุ” ของสัญญาเพิ่มเติมในฉบับที่สัญญาหลักชำระครบแล้ว */
+    const pp = CALC.policyPremiums(policies || [], null, client || getCurrentClient());
+    return { lifePrem: pp.life, healthPrem: pp.health, annuityPrem: pp.annuity, excludedPrem: pp.excluded, notes: pp.notes, skipped: pp.skipped };
+  }
+  /* เบี้ยที่ไม่ถูกดึงมา (ชำระครั้งเดียว · สัญญาหลักชำระเบี้ยครบแล้ว · สถานะไม่มีผลบังคับ) — บอกให้ตัวแทนรู้ จะได้กรอกเองถ้าปีนี้ชำระจริง
+     ฉบับที่สัญญาหลักชำระครบแล้วยังดึงเบี้ยสัญญาเพิ่มเติมที่ชำระอยู่ (เหตุผลในวงเล็บบอกไว้) */
+  function skippedPremiumNote(ins) {
+    const s = (ins && ins.skipped) || [];
+    if (!s.length) return '';
+    return `ไม่ได้ดึงเบี้ย ${s.length} ฉบับ (${[...new Set(s.map(n => n.reason))].join(', ')})`;
   }
 
   /* normalize contribution → ค่ารายปี เสมอ (รองรับ contribFreq='monthly') */
@@ -1656,7 +1664,7 @@
   function refreshInsuranceFromPolicies() {
     const client = getCurrentClient();
     if (!client) { showToast('⚠️ ยังไม่มีลูกค้า'); return; }
-    const ins = computeInsurancePremiumsFromPolicies(client.policies || []);
+    const ins = computeInsurancePremiumsFromPolicies(client.policies || [], client);
     const assets = client.assets || [];
     const pvdContrib     = assets.filter(a => a.type==='pvd').reduce((s,a)=>s+annualContrib(a),0);
     const rmfContrib     = assets.filter(a => a.type==='rmf').reduce((s,a)=>s+annualContrib(a),0);
@@ -1695,6 +1703,7 @@
     if (ins.healthPrem > 0)  breakdown.push(`สุขภาพ ฿${ins.healthPrem.toLocaleString('th-TH')}`);
     if (ins.annuityPrem > 0) breakdown.push(`บำนาญ ฿${ins.annuityPrem.toLocaleString('th-TH')}`);
     if (ins.excludedPrem > 0) breakdown.push(`ไม่นับ ฿${ins.excludedPrem.toLocaleString('th-TH')} (${[...new Set(ins.notes.map(n => n.reason))].join(', ')})`);
+    if (skippedPremiumNote(ins)) breakdown.push(skippedPremiumNote(ins));
     if (pvdContrib > 0)      breakdown.push(`PVD ฿${pvdContrib.toLocaleString('th-TH')}`);
     if (rmfContrib > 0)      breakdown.push(`RMF ฿${rmfContrib.toLocaleString('th-TH')}`);
     if (ssfContrib > 0)      breakdown.push(`SSF ฿${ssfContrib.toLocaleString('th-TH')}`);
@@ -1787,7 +1796,7 @@
 
     // 3) Insurance premiums — auto-fill from this client's policies (Phase 3.3 schema-aware)
     // รวมเบี้ยประกันสุขภาพจากหน้า "ประกันสุขภาพ" (healthInputs.premium) เข้ามาด้วย
-    const insBreakdown = computeInsurancePremiumsFromPolicies(policies);
+    const insBreakdown = computeInsurancePremiumsFromPolicies(policies, client);
     const { lifePrem, healthPrem, annuityPrem } = insBreakdown;
     const hiPremium = Number(client.healthInputs && client.healthInputs.premium || 0);
     const totalHealthPrem = healthPrem + hiPremium;
@@ -1839,6 +1848,7 @@
     if (annuityPrem > 0 && _autoKeys.has('annuity')) autoFilled.push(`เบี้ยบำนาญ ฿${annuityPrem.toLocaleString('th-TH')}`);
     if (ssoDerived > 0 && _autoKeys.has('sso')) autoFilled.push(`ประกันสังคม ฿${ssoDerived.toLocaleString('th-TH')} (เพดาน ม.${ti.ssoType || '33'} ปี ${CALC.taxYearOf(ti)})`);
     if (insBreakdown.excludedPrem > 0) autoFilled.push(`ไม่นับ ฿${insBreakdown.excludedPrem.toLocaleString('th-TH')} (${[...new Set(insBreakdown.notes.map(n => n.reason))].join(', ')})`);
+    if (skippedPremiumNote(insBreakdown)) autoFilled.push(skippedPremiumNote(insBreakdown));
     if ((pvdContrib + rmfContrib + ssfContrib + thaiesgContrib) > 0 && (_autoKeys.has('pvd') || _autoKeys.has('rmf') || _autoKeys.has('ssf')))
       autoFilled.push(`PVD/RMF/SSF จากสินทรัพย์`);
 

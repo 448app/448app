@@ -1074,7 +1074,7 @@
 
   /* ข้อมูลที่แอปมีอยู่แล้ว — แสดงให้เห็นโดยไม่ต้องกรอกซ้ำ */
   function kycAuto(id, c) {
-    const L = c.liabilities || [], P = c.policies || [];
+    const L = c.liabilities || [], P = CALC.activePolicies(c.policies);   /* เฉพาะกรมธรรม์ที่มีผลบังคับ */
     switch (id) {
       case 'P01': {
         const nm = [c.firstName, c.lastName].filter(Boolean).join(' ');
@@ -1339,7 +1339,7 @@
 
   // ── Render client list (grouped by family) ──
   function renderClientCard(c) {
-    const pCount  = (c.policies||[]).length;
+    const pCount  = CALC.activePolicies(c.policies).length;   /* นับเฉพาะกรมธรรม์ที่มีผลบังคับ (ชุดเดียวกับหน้าสรุปกรมธรรม์) */
     const initial = esc((c.firstName||'?').charAt(0).toUpperCase());
     const active  = c.id === selectedClientId ? 'active' : '';
     /* ใช้ <img> tag (robust กว่า inline background-image กับ dataUrl ที่มี ; )
@@ -1414,11 +1414,13 @@
 
     const families      = u.data.families || [];
     const family        = families.find(f => f.id === client.familyId);
-    const policies      = client.policies || [];
+    /* ยอดสรุปนับเฉพาะกรมธรรม์ที่มีผลบังคับ และเบี้ยที่ชำระเป็นงวด (CALC หมวด 4a) · รายการ "กรมธรรม์ล่าสุด" ด้านล่างยังแสดงทุกฉบับ */
+    const allPolicies   = client.policies || [];
+    const policies      = CALC.activePolicies(allPolicies);
     const totalCoverage = policies.reduce((s,p) => s + (p.coverage||0), 0);
-    const totalPremium  = policies.reduce((s,p) => s + (p.premium||0), 0);
-    const annuityPrem   = policies.filter(p=>p.type==='บำนาญ').reduce((s,p)=>s+(p.premium||0), 0);
-    const otherPrem     = policies.filter(p=>p.type!=='บำนาญ').reduce((s,p)=>s+(p.premium||0), 0);
+    const totalPremium  = policies.reduce((s,p) => s + CALC.premiumYear(p), 0);
+    const annuityPrem   = policies.filter(p=>p.type==='บำนาญ').reduce((s,p)=>s+CALC.premiumYear(p), 0);
+    const otherPrem     = policies.filter(p=>p.type!=='บำนาญ').reduce((s,p)=>s+CALC.premiumYear(p), 0);
     const taxDeduct     = Math.min(otherPrem, 100000) + Math.min(annuityPrem, 200000);
     const fullName      = client.firstName + (client.lastName ? ' ' + client.lastName : '');
     const initial       = (client.firstName||'?').charAt(0).toUpperCase();
@@ -1484,7 +1486,7 @@
       .join('');
 
     // Recent policies (last 4)
-    const recent = [...policies].reverse().slice(0, 4);
+    const recent = [...allPolicies].reverse().slice(0, 4);
     const rEl = document.getElementById('recent-policy-list');
     rEl.innerHTML = recent.length === 0
       ? '<div style="color:var(--gray-400);font-size:.88rem;padding:8px 0;">ยังไม่มีกรมธรรม์ — เพิ่มได้ในหน้าสรุปกรมธรรม์</div>'
@@ -1492,7 +1494,7 @@
           <div class="policy-mini">
             <div class="pm-ico">${TYPE_ICONS[p.type]||'📄'}</div>
             <div class="pm-name">${p.name}</div>
-            <div class="pm-premium">${p.company} · ${fmt(p.premium||0)}/ปี</div>
+            <div class="pm-premium">${p.company} · ${fmt(p.premium||0)}${CALC.payMode(p).perYear ? '/ปี' : ' ชำระครั้งเดียว'}${!CALC.policyActive(p) ? ' · ' + esc(p.status) : CALC.premiumPaidUp(p) ? ' · ชำระครบแล้ว' : ''}</div>
           </div>`).join('');
 
     document.getElementById('profile-empty').style.display = 'none';

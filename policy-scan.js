@@ -485,11 +485,14 @@
       }
     }
     if (mainPrem) p.premium = Math.round(mainPrem * mode.perYear * 100) / 100;
+    /* งวดชำระที่อ่านได้ → ช่อง "งวดชำระ" ของฟอร์ม (ค่าที่เก็บยังเป็นต่อปี ฟอร์มแสดงกลับเป็นเบี้ยต่องวดตามที่เห็นในรูป) */
+    if (f.premiumMode) p.payMode = mode.key;
     if (parsed.totalFromLine && parsed.mainPremium && Math.abs(parsed.mainPremium + riderPrem - total) > 1) {
       warnings.push('เบี้ยรวมในรูป ' + fmtBaht(total) + ' ไม่เท่ากับผลรวมรายบรรทัด ' + fmtBaht(parsed.mainPremium + riderPrem) + ' — ตรวจตัวเลขเบี้ยทุกบรรทัด');
     }
-    if (!f.premiumMode) warnings.push('ไม่พบงวดชำระในรูป — ถือเป็นรายปีไว้ก่อน ถ้าชำระรายเดือนให้คูณเบี้ยเป็นต่อปี');
-    else if (mode.perYear > 1) info.push('เบี้ยในรูปเป็น' + mode.key + ' — คูณ ' + mode.perYear + ' เป็นเบี้ยต่อปีให้แล้ว');
+    if (!f.premiumMode) warnings.push('ไม่พบงวดชำระในรูป — ตั้งเป็นรายปีไว้ก่อน ถ้าชำระเป็นงวด ให้เลือก “งวดชำระ” ให้ตรง แล้วพิมพ์เบี้ยต่องวดตามกรมธรรม์อีกครั้ง');
+    else if (mode.perYear > 1) info.push('เบี้ยในรูปเป็น' + mode.key + ' — ตั้งงวดชำระให้แล้ว ช่องเบี้ยแสดงเบี้ยต่องวดตามรูป (บันทึกเป็นต่อปี = × ' + mode.perYear + ')');
+    else if (mode.single) info.push('กรมธรรม์ชำระเบี้ยครั้งเดียว — ตั้งงวดชำระให้แล้ว (ไม่นับเป็นเบี้ยต่อปี)');
 
     /* สัญญาเพิ่มเติม */
     const skipped = [];

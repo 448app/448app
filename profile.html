@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="style.css">
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
-  <script src="icons.js"></script><script src="sidebar-scroll.js"></script>
+  <script src="icons.js"></script><script src="calc.js"></script><script src="sidebar-scroll.js"></script>
   <!-- QR Code generator (client-side, ~5KB) — แทน api.qrserver.com เพื่อทำงาน offline ได้ -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <script>
@@ -1229,8 +1229,9 @@ function renderAll() {
 
   // Stats
   const clients  = user.data.clients || [];
-  const allPols  = clients.flatMap(c => c.policies || []);
-  const totPrem  = allPols.reduce((s,p) => s + (Number(p.premium)||0), 0);
+  /* นับเฉพาะกรมธรรม์ที่มีผลบังคับ และเบี้ยที่ชำระเป็นงวด — สูตรกลาง calc.js หมวด 4a (ชุดเดียวกับหน้าหลัก / สรุปกรมธรรม์) */
+  const allPols  = clients.flatMap(c => CALC.activePolicies(c.policies));
+  const totPrem  = allPols.reduce((s,p) => s + CALC.premiumYear(p), 0);
   document.getElementById('stat-clients').textContent  = clients.length;
   document.getElementById('stat-policies').textContent = allPols.length;
   document.getElementById('stat-premium').textContent  = '฿' + Math.round(totPrem).toLocaleString('th-TH');
