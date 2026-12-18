@@ -13,7 +13,9 @@
      4. ภาษี        TAX_* · taxIncome · taxWages · taxYearOf · taxCapCtx · taxExpenseDetail · taxExpense · taxBracket · taxValue · taxScope · policyPremiums
         4a กรมธรรม์  PAY_MODES · POLICY_STATUSES · payMode · policyActive · activePolicies · premiumCounts · premiumYear (งวดชำระ / สถานะ)
      5. สุขภาพ/ทุน  HEALTH_ROWS · healthRecommend · healthFromPolicies · healthCalc · coverTarget · setCoverTarget · recommendCoverage · legacyCover
+                    COVER_AXES · riderCoverage · coverageHave · coverageAxes (มีอยู่ ÷ แนะนำ ของ 6 แกน — กราฟใยแมงมุม)
      6. ตารางสรุปความคุ้มครอง  SUM_COLS · summaryCoverage · policyDue · summaryDue · policySummary
+     7. สรุปทั้งครอบครัว  familySummary
 */
 (function () {
   if (window.CALC) return;
@@ -956,6 +958,75 @@
     return { cover: sum(pols, p => p.lifeCoverage || p.coverage), count: pols.length, legacyTypeCount: pols.filter(p => p.type === 'ส่งมอบ').length };
   }
 
+  /* ── ความคุ้มครองที่ "มีอยู่" เทียบกับทุนแนะนำ 6 แกน ──
+     ใช้ร่วมกัน: กราฟใยแมงมุม + ตารางช่องโหว่ของหน้าสรุปกรมธรรม์ · กราฟรายคนในสรุปทั้งครอบครัว (family-summary.js)
+     ย้ายมาจาก policies.html (coverageHaveByType / getRiderCoverageByCategory / coverageAxisRows) — กติกาเดิมทุกข้อ ไม่ได้เปลี่ยนตัวเลข */
+  /* ประเภทกรมธรรม์ → หมวดที่ทุนหลักของมันถูกนับ (ประเภทที่ไม่อยู่ในรายการ → หมวดชื่อเดียวกับประเภท ซึ่งไม่ตรงกับแกนใด) */
+  const COVER_TYPE_COL = {
+    'ชีวิต': 'ชีวิต', 'ทุนชีวิต': 'ชีวิต', 'ตลอดชีพ': 'ชีวิต', 'สะสมทรัพย์': 'ชีวิต', 'Unit Linked': 'ชีวิต',
+    'สุขภาพ': 'สุขภาพ', 'โรคร้ายแรง': 'โรคร้ายแรง', 'อุบัติเหตุ': 'อุบัติเหตุ', 'PA': 'อุบัติเหตุ',
+    'บำนาญ': 'บำนาญ', 'เกษียณ': 'บำนาญ', 'ลดหย่อนภาษี': 'บำนาญ',
+    'ลงทุน': 'อื่นๆ', 'การศึกษา': 'อื่นๆ', 'ส่งมอบ': 'อื่นๆ', 'รถยนต์': 'รถยนต์',
+  };
+  /* หมวดของสัญญาเพิ่มเติม → ชนิดใน p.riders + ช่องที่ใช้เป็น "ทุน" ของหมวด · legacy = ช่องเดี่ยวของกรมธรรม์รุ่นเก่า (ใช้เมื่อไม่มี riders[] ชนิดนั้น) */
+  const RIDER_COVER = {
+    health:     { type: 'medical',    field: 'perVisit',        legacy: p => (p.type === 'สุขภาพ' ? p.coverage : 0) || p.riderHealthCov },
+    critical:   { type: 'critical',   field: 'ciSevere',        legacy: p => p.riderCriticalCov },
+    accident:   { type: 'accident',   field: 'deathByAccident', legacy: p => p.riderAccidentCov },
+    income:     { type: 'income',     field: 'dailyComp',       legacy: p => p.riderIncomeDaily },
+    disability: { type: 'disability', field: 'disabilityAmt',   legacy: p => p.riderDisabilityMonthly },
+  };
+  /* ทุนของสัญญาเพิ่มเติมในกรมธรรม์ 1 ฉบับ ตามหมวด (health | critical | accident | income | disability) */
+  function riderCoverage(p, category) {
+    const def = RIDER_COVER[category];
+    p = p || {};
+    if (!def) return 0;
+    const riders = (Array.isArray(p.riders) ? p.riders : []).filter(r => r && r.type === def.type);
+    if (riders.length) return riders.reduce((s, r) => s + (Number(r[def.field]) || 0), 0);
+    return Number(def.legacy(p)) || 0;
+  }
+  /* ความคุ้มครองที่มีอยู่ แยกตามหมวด → { 'ชีวิต': n, 'สุขภาพ': n, … } — นับเฉพาะกรมธรรม์ที่มีผลบังคับ (ไม่ว่าผู้เรียกจะส่งรายการแบบไหนมา)
+     ทุนหลักลงหมวดตามประเภท (primaryCoverage) · สัญญาเพิ่มเติมนับเฉพาะหมวดที่ต่างจากประเภทหลัก (กันนับซ้ำกับทุนหลัก)
+     · กรมธรรม์สุขภาพที่กรอกเงินเอาประกันไว้ นับเข้า "ชีวิต" ด้วย (กติกาเดิมของกราฟ) */
+  function coverageHave(policies) {
+    const by = {};
+    const add = (col, v) => { v = Number(v) || 0; if (v > 0) by[col] = (by[col] || 0) + v; };
+    activePolicies(policies).forEach(p => {
+      p = p || {};
+      const col = COVER_TYPE_COL[p.type] || p.type;
+      by[col] = (by[col] || 0) + primaryCoverage(p);
+      if (p.type === 'สุขภาพ') add('ชีวิต', p.lifeCoverage);
+      if (p.type !== 'สุขภาพ') add('สุขภาพ', riderCoverage(p, 'health'));
+      if (p.type !== 'โรคร้ายแรง') add('โรคร้ายแรง', riderCoverage(p, 'critical'));
+      if (p.type !== 'อุบัติเหตุ') add('อุบัติเหตุ', riderCoverage(p, 'accident'));
+      add('ค่าชดเชย', riderCoverage(p, 'income'));
+      add('ทุพพลภาพ', riderCoverage(p, 'disability'));
+    });
+    return by;
+  }
+  /* 6 แกน: key = ชื่อใน recommendCoverage / setCoverTarget · type = หมวดของ coverageHave · unit = หน่วยต่อท้ายจำนวนเงิน */
+  const COVER_AXES = [
+    { key: 'life',       type: 'ชีวิต',       label: 'ชีวิต',             unit: '' },
+    { key: 'health',     type: 'สุขภาพ',      label: 'สุขภาพ (ต่อครั้ง)', unit: '' },
+    { key: 'ci',         type: 'โรคร้ายแรง',  label: 'โรคร้ายแรง',        unit: '' },
+    { key: 'pa',         type: 'อุบัติเหตุ',   label: 'อุบัติเหตุ',         unit: '' },
+    { key: 'incomeRep',  type: 'ค่าชดเชย',    label: 'ค่าชดเชย (฿/วัน)',   unit: '/วัน' },
+    { key: 'disability', type: 'ทุพพลภาพ',    label: 'ทุพพลภาพ (ทุน)',     unit: '' },
+  ];
+  /* แถวของแต่ละแกน: มีอยู่ · แนะนำ (ค่าที่ตัวแทนกำหนดเองถ้ามี) · % (ไม่เกิน 150) · noTarget = ตัวแทนกำหนดค่าแนะนำเป็น 0 (ไม่ตั้งเป้า)
+     level: none = ไม่ตั้งเป้า · danger = ต่ำกว่า 50% · warn = ต่ำกว่า 100% · ok = ครบระดับที่แนะนำ */
+  function coverageAxes(policies, client) {
+    const rec = recommendCoverage(client);
+    const by = coverageHave(policies);
+    return COVER_AXES.map(a => {
+      const r = rec[a.key], have = by[a.type] || 0;
+      const noTarget = !(r.value > 0);
+      const pct = noTarget ? 100 : Math.min(Math.round((have / r.value) * 100), 150);
+      return Object.assign({}, a, { rec: r, recommend: r.value, have: have, pct: pct, noTarget: noTarget,
+        level: noTarget ? 'none' : pct < 50 ? 'danger' : pct < 100 ? 'warn' : 'ok' });
+    });
+  }
+
   /* ═══════════════════════════════════════════════
      6. ตารางสรุปความคุ้มครอง — รูปแบบตารางของสำนักงาน  (หน้าสรุปกรมธรรม์ และไฟล์สรุปแผน/PDF ใช้ชุดเดียวกัน)
   ═══════════════════════════════════════════════ */
@@ -1129,7 +1200,8 @@
   function summaryDue(p, todayIso) { return policyDue(p, todayIso).text; }
 
   /* ข้อมูลของตารางสรุป (ไม่แตะหน้าจอ) — opts.today = 'YYYY-MM-DD' (ไม่ส่ง = วันนี้) · opts.families = รายการครอบครัวของตัวแทน (หาชื่อแถบครอบครัว)
-     คืน { cols, rows, familyName, personName, singleCompany, today, activeCount, inactiveCount, paidUpCount,
+     · opts.show = { company, agent, term, other, premMonth, premInst } กำหนดทับว่าคอลัมน์ที่แสดงเมื่อมีข้อมูลคอลัมน์ไหนแสดง (ไม่ส่ง = ตามข้อมูลของลูกค้ารายนี้)
+     คืน { cols, rows, show (คอลัมน์ที่แสดงจริง), ownShow (ตามข้อมูลของลูกค้ารายนี้), familyName, personName, singleCompany, today, activeCount, inactiveCount, paidUpCount,
            total{cov,premYear,premMonth,premInst[{mode,amount}]}, statsLine }
      แต่ละแถว: เบี้ยต่อปี = สัญญาหลัก + สัญญาเพิ่มเติม (premiumBreakdown สูตรเดียวกับหน้าภาษี) · premInst = เบี้ยต่องวดเมื่อไม่ได้ชำระรายปี
      (premMode = ชื่องวดชำระ) · inactive = ไม่มีผลบังคับ → แถวยังแสดงตัวเลขของมัน แต่ไม่นับในแถวรวม (แบบตารางของสำนักงาน)
@@ -1175,7 +1247,8 @@
     const coKeys = rows.map(r => r.company.trim().toLowerCase());
     const showCompany = new Set(coKeys).size > 1;
     const singleCompany = !showCompany && coKeys[0] ? rows[0].company.trim() : '';
-    const show = {
+    /* own = คอลัมน์ที่แสดงเมื่อมีข้อมูล ตามกรมธรรม์ของลูกค้ารายนี้ · opts.show ใช้กำหนดทับ (สรุปทั้งครอบครัวให้สมาชิกทุกคนใช้คอลัมน์ชุดเดียวกัน) */
+    const own = {
       company: showCompany,
       agent: rows.some(r => r.agent),
       term: rows.some(r => r.cov.term.length),
@@ -1183,6 +1256,7 @@
       premMonth: !hasInst,
       premInst: hasInst,
     };
+    const show = Object.assign({}, own, opts.show || {});
     const cols = SUM_COLS.filter(c => !c.optional || show[c.key]);
     const totalCov = {};
     cols.filter(c => c.cov && !c.noTotal).forEach(c => {
@@ -1204,7 +1278,7 @@
       : /^(คุณ|นาย|นางสาว|นาง|น\.ส\.|ด\.ช\.|ด\.ญ\.|เด็กชาย|เด็กหญิง|ดร\.|mr\.?|mrs\.?|ms\.?|miss)\s*/i.test(full) ? full : 'คุณ' + full;
     const inactiveCount = rows.length - live.length;
     return {
-      cols: cols, rows: rows, familyName: familyName, personName: personName, singleCompany: singleCompany, today: todayIso,
+      cols: cols, rows: rows, show: show, ownShow: own, familyName: familyName, personName: personName, singleCompany: singleCompany, today: todayIso,
       activeCount: live.length, inactiveCount: inactiveCount,
       paidUpCount: rows.filter(r => r.premOff > 0).length,   /* ฉบับที่ชำระครบแล้วและมีเบี้ยที่ถูกตัดออกจากยอดรวม (หมายเหตุใต้ตาราง) */
       total: { cov: totalCov, premYear: premYear, premMonth: premYear / 12, premInst: premInst },
@@ -1213,6 +1287,75 @@
         (singleCompany ? ' · บริษัท ' + singleCompany : '') +
         ' · เบี้ยรวมประมาณ ' + sumFmt(Math.round(premYear)) + ' บาท/ปี' +
         (hasInst && premYear > 0 ? ' (เฉลี่ยเดือนละ ' + sumFmt(Math.round(premYear / 12)) + ' บาท)' : '') +
+        ' · ข้อมูล ณ วันที่ ' + sumLongDate(todayIso),
+    };
+  }
+
+  /* ═══════════════════════════════════════════════
+     7. สรุปทั้งครอบครัว  (หน้าต่าง "สรุปทั้งครอบครัว" และ PDF ครอบครัว — family-summary.js)
+     โครงเดียวกับเอกสารครอบครัวของแอปสรุปกรมธรรม์ของสำนักงาน (Summary.gs buildFamilyModel_):
+       แถบครอบครัว → ตารางของสมาชิกทีละคน (ลูกค้า › หัวคอลัมน์ › กรมธรรม์ › รวม) → "สรุปเบี้ยประกันภัยทั้งครอบครัว" (สมาชิกละ 1 แถว + รวม)
+     · ตารางของสมาชิกแต่ละคน = policySummary ของคนนั้น — กติกานับ/ไม่นับชุดเดียวกับหน้าสรุปกรมธรรม์ทุกข้อ (สถานะ · ชำระครั้งเดียว · ชำระครบแล้ว)
+       ตัวเลขของแต่ละคนจึงเท่ากับที่เห็นในหน้าสรุปกรมธรรม์ของคนนั้นเสมอ
+     · ทั้งครอบครัวใช้คอลัมน์ชุดเดียวกัน: คอลัมน์ที่แสดงเมื่อมีข้อมูล ถ้าสมาชิกคนใดคนหนึ่งมี ก็แสดงในตารางของทุกคน (คอลัมน์ของทุกตารางตรงกัน)
+       "บริษัท" แสดงเมื่อกรมธรรม์ของทั้งครอบครัวมาจากมากกว่า 1 บริษัท · "เบี้ยฯ รายงวด" แทน "เฉลี่ยต่อเดือน" เมื่อมีฉบับที่ไม่ได้ชำระรายปี
+     · รวมข้ามคนเฉพาะ "เบี้ย" และ "จำนวนกรมธรรม์" — ความคุ้มครองไม่รวมข้ามคน (ทุนของพ่อกับวงเงินค่ารักษาของลูกเป็นของคนละคน)
+     members = ลูกค้าในครอบครัว เรียงตามลำดับที่จะแสดง · opts.today = 'YYYY-MM-DD' (ไม่ส่ง = วันนี้) · opts.familyName = ชื่อครอบครัว
+     คืน { familyName, today, cols, show, singleCompany, sections[], overview[], memberCount, activeCount, totalCount, inactiveCount, paidUpCount,
+           hasRows, total{premYear, premMonth, premInst[{mode,amount}]}, statsLine }
+       sections[i] = { id, client, m (policySummary ของสมาชิก), personName, name, nickname, age, axes (coverageAxes — ชุดเดียวกับกราฟใยแมงมุมของคนนั้น),
+                       hasChart (มีกรมธรรม์ → แสดงกราฟ แบบเดียวกับหน้าสรุปกรมธรรม์ที่ซ่อนกราฟเมื่อยังไม่มีกรมธรรม์) }
+       overview[i] = { id, personName, name, nickname, age, activeCount, totalCount, premYear, premInst[] }
+  ═══════════════════════════════════════════════ */
+  function familySummary(members, opts) {
+    opts = opts || {};
+    const todayIso = opts.today || sumIso(new Date());
+    const list = (members || []).filter(Boolean);
+    const polOf = c => (Array.isArray(c.policies) ? c.policies : []);
+    /* รอบแรก: ดูว่าสมาชิกแต่ละคนมีคอลัมน์ไหนบ้าง → รวมเป็นชุดเดียวของทั้งครอบครัว */
+    const first = list.map(c => policySummary(polOf(c), c, { today: todayIso }));
+    const any = k => first.some(m => m.ownShow[k]);
+    const coNames = [];
+    first.forEach(m => m.rows.forEach(r => coNames.push(r.company.trim())));
+    const showCompany = new Set(coNames.map(s => s.toLowerCase())).size > 1;
+    const singleCompany = !showCompany && coNames[0] ? coNames[0] : '';
+    const hasInst = any('premInst');
+    const show = { company: showCompany, agent: any('agent'), term: any('term'), other: any('other'), premMonth: !hasInst, premInst: hasInst };
+
+    const sections = list.map(c => {
+      const m = policySummary(polOf(c), c, { today: todayIso, show: show });
+      const name = [c.firstName, c.lastName].filter(Boolean).join(' ');
+      return {
+        id: c.id, client: c, m: m, personName: m.personName, name: name, nickname: String(c.nickname || '').trim(),
+        age: ageInt(c.dob || c.birthdate),
+        axes: coverageAxes(polOf(c), c), hasChart: polOf(c).length > 0,
+      };
+    });
+    const cols = SUM_COLS.filter(c => !c.optional || show[c.key]);
+    const sumOf = f => sections.reduce((s, x) => s + f(x.m), 0);
+    const premYear = sumOf(m => m.total.premYear);
+    /* ยอด "รายงวด" ของทั้งครอบครัว แยกตามงวดชำระ (รายเดือนรวมกับรายเดือน) — ไม่บวกข้ามงวด แบบเดียวกับแถวรวมของตารางรายคน */
+    const premInst = PAY_MODES.filter(md => md.months && md.months !== 12)
+      .map(md => ({ mode: md.key, amount: sumOf(m => (m.total.premInst.find(g => g.mode === md.key) || { amount: 0 }).amount) }))
+      .filter(g => g.amount > 0)
+      .sort((a, b) => payMode(a.mode).months - payMode(b.mode).months);
+    const activeCount = sumOf(m => m.activeCount), totalCount = sumOf(m => m.rows.length);
+    const rawName = String(opts.familyName || '').trim();
+    const familyName = !rawName ? 'ครอบครัว' : /^ครอบครัว/.test(rawName) ? rawName : 'ครอบครัว' + rawName;
+    return {
+      familyName: familyName, today: todayIso, cols: cols, show: show, singleCompany: singleCompany,
+      sections: sections,
+      overview: sections.map(x => ({
+        id: x.id, personName: x.personName, name: x.name, nickname: x.nickname, age: x.age,
+        activeCount: x.m.activeCount, totalCount: x.m.rows.length, premYear: x.m.total.premYear, premInst: x.m.total.premInst,
+      })),
+      memberCount: sections.length, activeCount: activeCount, totalCount: totalCount, inactiveCount: totalCount - activeCount,
+      paidUpCount: sumOf(m => m.paidUpCount), hasRows: totalCount > 0,
+      total: { premYear: premYear, premMonth: premYear / 12, premInst: premInst },
+      statsLine: 'สมาชิก ' + sections.length + ' คน · กรมธรรม์ที่มีผลบังคับ ' + activeCount + ' ฉบับ' +
+        (totalCount !== activeCount ? ' (จากทั้งหมด ' + totalCount + ' ฉบับ)' : '') +
+        (singleCompany ? ' · บริษัท ' + singleCompany : '') +
+        ' · เบี้ยรวมประมาณ ' + sumFmt(Math.round(premYear)) + ' บาท/ปี' +
         ' · ข้อมูล ณ วันที่ ' + sumLongDate(todayIso),
     };
   }
@@ -1231,7 +1374,9 @@
     TAX_HEALTH_TYPES, TAX_EXCLUDED_TYPES, RIDER_TAX_CLASS, RIDER_TAX_LABEL, policyTermYears, premiumBreakdown, premiumBreakdownAt, policyPremiums,
     HEALTH_ROWS, HEALTH_TIER, hospitalTier, healthRecommend, healthFromPolicies, healthCalc,
     COVER_TARGETS, coverTarget, setCoverTarget, recommendCoverage, LIFE_TYPES, legacyCover,
+    COVER_TYPE_COL, COVER_AXES, riderCoverage, coverageHave, coverageAxes,
     SUM_COLS, SUM_LIFE_TYPES, sumShortDate, sumLongDate, sumFmt, summaryCoverage, policyDue, summaryDue, policySummary,
     riderFromCategory, guessPolicyType, primaryCoverage,
+    familySummary,
   };
 })();

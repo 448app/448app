@@ -12,6 +12,7 @@
   <script src="icons.js"></script><script src="calc.js"></script><script src="sidebar-scroll.js"></script>
   <script src="money-input.js"></script>
   <script src="policy-scan.js"></script>
+  <script src="family-summary.js"></script>
   <script>
     firebase.initializeApp({
       apiKey: "AIzaSyCrHFBs56sJCT-WX6daZT1Br1vYYNclGD4",
@@ -165,6 +166,13 @@
       display: flex; align-items: center; justify-content: center;
     }
     .family-pill.active .fp-avatar { background: var(--red-primary); color: white; }
+    /* ปุ่ม "สรุปทั้งครอบครัว" ท้ายแถบสมาชิกครอบครัว — เปิดสรุปของสมาชิกทุกคน + PDF ครอบครัว (family-summary.js) */
+    .family-sum-btn {
+      margin-left: auto; padding: 5px 14px; border-radius: 999px; border: 1.5px solid var(--red-primary); background: var(--red-primary); color: #fff;
+      font: inherit; font-size: .8rem; font-weight: 600; line-height: 1.4; white-space: nowrap; cursor: pointer; transition: background .15s, border-color .15s;
+    }
+    .family-sum-btn:hover, .family-sum-btn:focus-visible { background: var(--red-dark); border-color: var(--red-dark); outline: none; }
+    .family-sum-btn:focus-visible { box-shadow: 0 0 0 3px var(--red-soft); }
 
     /* ─── TABLE CARD ─── */
     .table-card { background: white; border-radius: var(--radius); box-shadow: var(--shadow-sm); margin-bottom: 20px; overflow: hidden; }
@@ -2024,19 +2032,8 @@ const TYPE_ICONS = {
   // ─── Phase 3.3 new types ───
   'ตลอดชีพ':'🛡️','สะสมทรัพย์':'💰','Unit Linked':'🔗','PA':'🚑'
 };
-const TYPE_TO_COL = {
-  // Legacy
-  'ชีวิต':'ชีวิต','ทุนชีวิต':'ชีวิต',
-  'สุขภาพ':'สุขภาพ','โรคร้ายแรง':'โรคร้ายแรง',
-  'อุบัติเหตุ':'อุบัติเหตุ',
-  'บำนาญ':'บำนาญ','เกษียณ':'บำนาญ','ลดหย่อนภาษี':'บำนาญ',
-  'ลงทุน':'อื่นๆ','การศึกษา':'อื่นๆ','ส่งมอบ':'อื่นๆ','รถยนต์':'รถยนต์',
-  // ─── Phase 3.3 new types ───
-  'ตลอดชีพ':'ชีวิต',       // Whole life → ทุนชีวิต column
-  'สะสมทรัพย์':'ชีวิต',     // Endowment → ทุนชีวิต column
-  'Unit Linked':'ชีวิต',    // UL → ทุนชีวิต column
-  'PA':'อุบัติเหตุ'         // PA → อุบัติเหตุ column
-};
+/* ประเภทกรมธรรม์ → หมวดของกราฟใยแมงมุม: ย้ายไปอยู่ที่สูตรกลาง calc.js (สรุปทั้งครอบครัวใช้ชุดเดียวกัน) */
+const TYPE_TO_COL = CALC.COVER_TYPE_COL;
 
 function primaryCovOf(p) {
   if (p.type === 'สุขภาพ')      return p.coverage      || p.lifeCoverage || 0;
@@ -2395,7 +2392,8 @@ function render() {
         <div class="fp-avatar">${init}</div>${name}
       </div>`;
     }).join('');
-    famEl.innerHTML = `<span class="cib-family-lbl">🏠 ${family.name}</span>${pills || '<span style="font-size:.8rem;color:var(--gray-400);">ยังไม่มีสมาชิกอื่น</span>'}`;
+    famEl.innerHTML = `<span class="cib-family-lbl">🏠 ${family.name}</span>${pills || '<span style="font-size:.8rem;color:var(--gray-400);">ยังไม่มีสมาชิกอื่น</span>'}` +
+      `<button type="button" class="family-sum-btn" id="family-sum-btn" onclick="openFamilySummary()" title="สรุปกรมธรรม์ของสมาชิกทุกคนในครอบครัวนี้ + สร้าง PDF">สรุปทั้งครอบครัว</button>`;
     famEl.style.display = '';
   } else {
     famEl.style.display = 'none';
@@ -2415,32 +2413,18 @@ function render() {
   renderExpiryAlerts(livePolicies);
 }
 
-// ─── RIDER COVERAGE HELPER (Phase 3.3 schema) ───
-// Aggregate rider coverage by category (handles new riders[] + legacy fields)
-function getRiderCoverageByCategory(p, category) {
-  let total = 0;
-  // From new riders[]
-  (p.riders || []).forEach(r => {
-    if (category === 'health'     && r.type === 'medical')     total += Number(r.perVisit || 0);
-    if (category === 'critical'   && r.type === 'critical')    total += Number(r.ciSevere || 0);
-    if (category === 'accident'   && r.type === 'accident')    total += Number(r.deathByAccident || 0);
-    if (category === 'income'     && r.type === 'income')      total += Number(r.dailyComp || 0);
-    if (category === 'disability' && r.type === 'disability')  total += Number(r.disabilityAmt || 0);
-  });
-  // Fallback to legacy single-field schema — ใช้เฉพาะเมื่อไม่มี riders[] ประเภทนั้น
-  // (เดิมบวกซ้ำกับ riders[] และช่อง health ใช้ p.coverage ของกรมธรรม์ทุกประเภท
-  //  → ทุนชีวิตของกรมธรรม์ชีวิตรั่วเข้าแกน "สุขภาพ")
-  const riderTypeOf = { health:'medical', critical:'critical', accident:'accident', income:'income', disability:'disability' };
-  const hasRider = (p.riders || []).some(r => r.type === riderTypeOf[category]);
-  if (!hasRider) {
-    if (category === 'health')     total += Number((p.type === 'สุขภาพ' ? p.coverage : 0) || p.riderHealthCov || 0);
-    if (category === 'critical')   total += Number(p.riderCriticalCov || 0);
-    if (category === 'accident')   total += Number(p.riderAccidentCov || 0);
-    if (category === 'income')     total += Number(p.riderIncomeDaily || 0);
-    if (category === 'disability') total += Number(p.riderDisabilityMonthly || 0);
-  }
-  return total;
+/* สรุปทั้งครอบครัว + PDF ครอบครัว (family-summary.js) — ของครอบครัวที่ลูกค้าที่เปิดอยู่สังกัด · อ่านอย่างเดียว
+   กดชื่อสมาชิกในหน้าต่าง = เปิดสรุปกรมธรรม์ของคนนั้นในหน้านี้ */
+function openFamilySummary() {
+  const client = getCurrentClient();
+  if (!client || !client.familyId) return;
+  if (!window.FamilySummary) { alert('โหลดส่วนสรุปครอบครัวไม่สำเร็จ — ตรวจการเชื่อมต่ออินเทอร์เน็ตแล้วเปิดหน้านี้ใหม่'); return; }
+  FamilySummary.open({ familyId: client.familyId, getUser: getCurrentUser, onOpenClient: id => showDetail(id) });
 }
+
+// ─── RIDER COVERAGE HELPER (Phase 3.3 schema) ───
+// ทุนของสัญญาเพิ่มเติมตามหมวด (riders[] · ช่องเดี่ยวรุ่นเก่าใช้เฉพาะเมื่อไม่มี riders[] ประเภทนั้น) — สูตรกลาง calc.js
+function getRiderCoverageByCategory(p, category) { return CALC.riderCoverage(p, category); }
 
 /* ════════════════════════════════════════════
    POLICY DETAIL SUMMARY (Planista-style report)
@@ -2933,68 +2917,31 @@ document.addEventListener('keydown', function (e) {
 function computeRecommendedCoverage(client) { return CALC.recommendCoverage(client); }   /* สูตรกลาง calc.js (= หน้าแรก / PDF) */
 
 /* 6 แกนของกราฟใยแมงมุม / ตารางช่องโหว่ — key = ชื่อใน CALC.recommendCoverage และ CALC.setCoverTarget
-   type = ชื่อหมวดที่ใช้รวม "มีอยู่" (coverageHaveByType) · hint = บอกว่าตัวเลขตั้งต้นมาจากหน้าไหน / ค่าที่พิมพ์เองไปโผล่ที่ไหนอีก */
+   hint = บอกว่าตัวเลขตั้งต้นมาจากหน้าไหน / ค่าที่พิมพ์เองไปโผล่ที่ไหนอีก */
 const HEALTH_PAGE_LINK = '<a href="health-insurance.html">หน้าประกันสุขภาพ</a>';
-const COVER_AXES = [
-  { key:'life',       type:'ชีวิต',       label:'ชีวิต',             icon:'🛡️', unit:'',
-    gapLabel:'ประกันชีวิต',                 tip:'แนะนำทุนชีวิตอย่างน้อย',
+/* แกน (key · type · label · unit) อยู่ที่สูตรกลาง CALC.COVER_AXES — ที่นี่เติมเฉพาะส่วนของหน้าจอ (ไอคอน · ข้อความในตารางช่องโหว่ · คำแนะนำใต้ช่องพิมพ์ค่า) */
+const COVER_AXES_UI = {
+  life:       { icon:'🛡️', gapLabel:'ประกันชีวิต',             tip:'แนะนำทุนชีวิตอย่างน้อย',
     hint:'ค่าตามสูตรเปลี่ยนได้โดยแก้รายการภาระที่ <a href="life-insurance.html">หน้าประกันชีวิต</a>' },
-  { key:'health',     type:'สุขภาพ',      label:'สุขภาพ (ต่อครั้ง)', icon:'❤️', unit:'',
-    gapLabel:'ประกันสุขภาพ (ต่อครั้ง)',      tip:'แนะนำวงเงินค่ารักษาต่อครั้งอย่างน้อย',
+  health:     { icon:'❤️', gapLabel:'ประกันสุขภาพ (ต่อครั้ง)',  tip:'แนะนำวงเงินค่ารักษาต่อครั้งอย่างน้อย',
     hint:'เปลี่ยนโรงพยาบาล/ประเภทห้องได้ที่ ' + HEALTH_PAGE_LINK + ' · ค่าที่พิมพ์เองใช้ร่วมกับช่อง “แนะนำ” วงเงินค่ารักษา (ต่อครั้ง) ของหน้านั้น' },
-  { key:'ci',         type:'โรคร้ายแรง', label:'โรคร้ายแรง',       icon:'🏥', unit:'',
-    gapLabel:'ประกันโรคร้ายแรง (CI)',       tip:'แนะนำอย่างน้อย',
+  ci:         { icon:'🏥', gapLabel:'ประกันโรคร้ายแรง (CI)',   tip:'แนะนำอย่างน้อย',
     hint:'ค่าที่พิมพ์เองใช้ร่วมกับช่อง “แนะนำ” โรคร้ายแรง (ระยะรุนแรง) ใน' + HEALTH_PAGE_LINK },
-  { key:'pa',         type:'อุบัติเหตุ', label:'อุบัติเหตุ',       icon:'🚑', unit:'',
-    gapLabel:'ประกันอุบัติเหตุ (PA)',       tip:'แนะนำคุ้มครองอุบัติเหตุอย่างน้อย',
+  pa:         { icon:'🚑', gapLabel:'ประกันอุบัติเหตุ (PA)',   tip:'แนะนำคุ้มครองอุบัติเหตุอย่างน้อย',
     hint:'รายได้ต่อปีมาจากข้อมูลลูกค้า (ไม่ได้กรอกใช้รายได้ต่อเดือนในกระแสเงินสด × 12)' },
-  { key:'incomeRep',  type:'ค่าชดเชย',   label:'ค่าชดเชย (฿/วัน)',  icon:'💵', unit:'/วัน',
-    gapLabel:'ค่าชดเชยรายวัน (฿/วัน)',       tip:'แนะนำค่าชดเชยรายวันอย่างน้อย',
+  incomeRep:  { icon:'💵', gapLabel:'ค่าชดเชยรายวัน (฿/วัน)',   tip:'แนะนำค่าชดเชยรายวันอย่างน้อย',
     hint:'ค่าที่พิมพ์เองใช้ร่วมกับช่อง “แนะนำ” ชดเชยรายได้ (รายวัน) ใน' + HEALTH_PAGE_LINK },
-  { key:'disability', type:'ทุพพลภาพ',   label:'ทุพพลภาพ (ทุน)',    icon:'♿', unit:'',
-    gapLabel:'ทุนทุพพลภาพ',                 tip:'แนะนำทุนทุพพลภาพอย่างน้อย',
+  disability: { icon:'♿', gapLabel:'ทุนทุพพลภาพ',             tip:'แนะนำทุนทุพพลภาพอย่างน้อย',
     hint:'เป็นทุนก้อน เทียบกับทุนทุพพลภาพของสัญญาเพิ่มเติม · ค่าที่พิมพ์เองใช้ร่วมกับช่อง “แนะนำ” ทุพพลภาพ ใน' + HEALTH_PAGE_LINK },
-];
+};
 
-/* ความคุ้มครองที่มีอยู่ แยกตามหมวด (ทุนหลักตามประเภทกรมธรรม์ + สัญญาเพิ่มเติม) — กราฟใยแมงมุมและตารางช่องโหว่ใช้ชุดเดียวกัน */
-function coverageHaveByType(policies) {
-  const byType = {};
-  CALC.activePolicies(policies).forEach(p => {   /* เฉพาะกรมธรรม์ที่มีผลบังคับ — ไม่ว่าผู้เรียกจะส่งรายการแบบไหนมา */
-    const pCol3 = TYPE_TO_COL[p.type] || p.type;
-    byType[pCol3] = (byType[pCol3] || 0) + primaryCovOf(p);
-    if (p.type === 'สุขภาพ' && p.lifeCoverage > 0)
-      byType['ชีวิต'] = (byType['ชีวิต'] || 0) + p.lifeCoverage;
-    // Rider coverages (Phase 3.3 — uses riders[] + legacy)
-    if (p.type !== 'สุขภาพ') {
-      const v = getRiderCoverageByCategory(p, 'health');
-      if (v > 0) byType['สุขภาพ'] = (byType['สุขภาพ'] || 0) + v;
-    }
-    if (p.type !== 'โรคร้ายแรง') {
-      const v = getRiderCoverageByCategory(p, 'critical');
-      if (v > 0) byType['โรคร้ายแรง'] = (byType['โรคร้ายแรง'] || 0) + v;
-    }
-    if (p.type !== 'อุบัติเหตุ') {
-      const v = getRiderCoverageByCategory(p, 'accident');
-      if (v > 0) byType['อุบัติเหตุ'] = (byType['อุบัติเหตุ'] || 0) + v;
-    }
-    const incomeV = getRiderCoverageByCategory(p, 'income');
-    if (incomeV > 0) byType['ค่าชดเชย'] = (byType['ค่าชดเชย'] || 0) + incomeV;
-    const disabV  = getRiderCoverageByCategory(p, 'disability');
-    if (disabV > 0)  byType['ทุพพลภาพ'] = (byType['ทุพพลภาพ'] || 0) + disabV;
-  });
-  return byType;
-}
+/* ความคุ้มครองที่มีอยู่ แยกตามหมวด (ทุนหลักตามประเภทกรมธรรม์ + สัญญาเพิ่มเติม · เฉพาะกรมธรรม์ที่มีผลบังคับ)
+   — กราฟใยแมงมุม · ตารางช่องโหว่ · กราฟรายคนในสรุปทั้งครอบครัว ใช้ชุดเดียวกัน (สูตรกลาง calc.js) */
+function coverageHaveByType(policies) { return CALC.coverageHave(policies); }
 
-/* แถวของแต่ละแกน: มีอยู่ · แนะนำ (ค่าที่กำหนดเองถ้ามี) · % · ไม่ตั้งเป้า = ตัวแทนกำหนดค่าแนะนำเป็น 0 (เดิมหารด้วย 0 ได้ NaN%) */
+/* แถวของแต่ละแกน: มีอยู่ · แนะนำ (ค่าที่กำหนดเองถ้ามี) · % · ไม่ตั้งเป้า = ตัวแทนกำหนดค่าแนะนำเป็น 0 — สูตรกลาง + ส่วนของหน้าจอ */
 function coverageAxisRows(policies, client) {
-  const rec = computeRecommendedCoverage(client);
-  const byType = coverageHaveByType(policies);
-  return COVER_AXES.map(a => {
-    const r = rec[a.key], have = byType[a.type] || 0;
-    const noTarget = !(r.value > 0);
-    const pct = noTarget ? 100 : Math.min(Math.round((have / r.value) * 100), 150);
-    return Object.assign({}, a, { rec: r, recommend: r.value, have: have, pct: pct, noTarget: noTarget });
-  });
+  return CALC.coverageAxes(policies, client).map(r => Object.assign({}, COVER_AXES_UI[r.key], r));
 }
 
 // ─── SPIDER CHART ───
@@ -3015,7 +2962,7 @@ function renderSpiderChart(policies) {
   // Render legend
   document.getElementById('spider-legend').innerHTML = checks.map(c => {
     const have = c.have, pct = c.pct;
-    const level = c.noTarget ? 'none' : pct < 50 ? 'danger' : pct < 100 ? 'warn' : 'ok';
+    const level = c.level;   /* none · danger (<50%) · warn (<100%) · ok — เกณฑ์อยู่ที่สูตรกลาง CALC.coverageAxes */
     const statusText = c.noTarget ? 'ไม่ตั้งเป้า' : pct === 0 ? 'ยังไม่มี' : pct < 50 ? 'น้อยเกินไป' : pct < 100 ? 'ยังไม่เพียงพอ' : 'เพียงพอ ✓';
     const basisTxt = c.rec.custom ? 'ตามสูตร ' + fmtShort(c.rec.auto) : E(c.rec.basis);
     const sub = (have > 0 ? `มีอยู่ ${fmtShort(have)} / ` : '') +

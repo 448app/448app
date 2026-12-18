@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="style.css">
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
-  <script src="icons.js"></script><script src="calc.js"></script><script src="office-import.js"></script><script src="sidebar-scroll.js"></script>
+  <script src="icons.js"></script><script src="calc.js"></script><script src="office-import.js"></script><script src="family-summary.js"></script><script src="sidebar-scroll.js"></script>
   <script src="flow-nav.js"></script>
   <script>
     firebase.initializeApp({
@@ -112,8 +112,15 @@
       text-transform: uppercase; letter-spacing: .06em;
     }
     .family-group-hdr:first-child { margin-top: 0; }
-    .fgh-line { flex: 1; height: 1px; background: var(--gray-200); }
-    .fgh-name { white-space: nowrap; }
+    .fgh-line { flex: 1; height: 1px; background: var(--gray-200); min-width: 8px; }
+    .fgh-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    /* ปุ่ม "สรุปครอบครัว" ท้ายแถบชื่อครอบครัว — เปิดสรุปของสมาชิกทุกคน + PDF ครอบครัว (family-summary.js) */
+    .fgh-sum {
+      flex-shrink: 0; padding: 5px 12px; border-radius: 999px; border: 1px solid #E3E9FA; background: var(--red-soft); color: var(--red-primary);
+      font: inherit; font-size: .72rem; font-weight: 600; letter-spacing: 0; text-transform: none; line-height: 1.4; white-space: nowrap; cursor: pointer;
+      transition: background .15s, border-color .15s;
+    }
+    .fgh-sum:hover, .fgh-sum:focus-visible { background: #fff; border-color: var(--red-primary); outline: none; }
 
     /* ── Family select in forms ── */
     .form-select {
@@ -977,6 +984,12 @@
     if (idx === -1) return; fn(all[idx]); saveUsers(all);
   }
 
+  /* สรุปทั้งครอบครัว + PDF ครอบครัว (family-summary.js) — อ่านอย่างเดียว · กดชื่อสมาชิกในหน้าต่าง = เปิดข้อมูลของคนนั้นในหน้านี้ */
+  function openFamilySummary(familyId) {
+    if (!window.FamilySummary) { alert('โหลดส่วนสรุปครอบครัวไม่สำเร็จ — ตรวจการเชื่อมต่ออินเทอร์เน็ตแล้วเปิดหน้านี้ใหม่'); return; }
+    FamilySummary.open({ familyId: familyId, getUser: getCurrentUser, onOpenClient: id => showProfile(id) });
+  }
+
   /* นำเข้าจากแอปสรุปกรมธรรม์ของสำนักงาน (office-import.js) — เพิ่มอย่างเดียว ไม่แก้ทับข้อมูลที่มีอยู่ · ปิดหน้าต่างแล้ววาดรายชื่อใหม่ */
   function openOfficeImport() {
     if (!window.OfficeImport) { alert('โหลดส่วนนำเข้าไม่สำเร็จ — ตรวจการเชื่อมต่ออินเทอร์เน็ตแล้วเปิดหน้านี้ใหม่'); return; }
@@ -1414,7 +1427,8 @@
     families.forEach(f => {
       const members = familyMap[f.id] || [];
       if (members.length === 0) return;
-      html += `<div class="family-group-hdr"><span class="fgh-name">🏠 ${esc(f.name)}</span><div class="fgh-line"></div></div>`;
+      html += `<div class="family-group-hdr"><span class="fgh-name">🏠 ${esc(f.name)}</span><div class="fgh-line"></div>` +
+        `<button type="button" class="fgh-sum" onclick="openFamilySummary('${esc(f.id)}')" title="สรุปกรมธรรม์ของสมาชิกทุกคนในครอบครัวนี้ + สร้าง PDF">สรุปครอบครัว</button></div>`;
       members.forEach(c => { html += renderClientCard(c); });
     });
     if (ungrouped.length > 0) {

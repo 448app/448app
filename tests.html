@@ -50,6 +50,8 @@
   <script src="policy-scan.js"></script>
   <!-- ทดสอบการนำเข้าจากแอปสรุปกรมธรรม์ของสำนักงาน: ไฟล์ .xlsx จำลองสร้างในหน้านี้เอง (ไม่ใช้ไฟล์จริง ไม่ติดต่อ Google) -->
   <script src="office-import.js"></script>
+  <!-- ทดสอบสรุปทั้งครอบครัว + หน้าพิมพ์ PDF ครอบครัว: ครอบครัวจำลองอยู่ในหน่วยความจำ (ไม่บันทึกลงเครื่อง ไม่สั่งพิมพ์จริง) -->
+  <script src="family-summary.js"></script>
 </head>
 <body>
 <div class="wrap">
@@ -438,6 +440,45 @@ function oiNewTable(client, day) {
   const sum = k => live.reduce((s, r) => s + r.cov[k].reduce((a, e) => a + e.amount, 0), 0);
   return { m: m, cov: ['life', 'tpd', 'death', 'term', 'room', 'ai', 'ci', 'hb', 'med'].map(sum).join('|'), other: sum('other'),
            annual: m.total.premYear, inst: m.total.premInst.reduce((s, g) => s + g.amount, 0) };
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   สรุปทั้งครอบครัว (family-summary.js) — ครอบครัวจำลองของกลุ่มทดสอบ · ข้อมูลสมมติทั้งหมด อยู่ในหน่วยความจำเท่านั้น (ไม่บันทึกลงเครื่อง)
+   ค่าที่คาดในกลุ่ม “สรุปทั้งครอบครัว” คำนวณมือจากชุดนี้ ณ วันที่อ้างอิง 20 พ.ย. 2569 (แก้ตัวเลขที่นี่ต้องแก้ค่าที่คาดด้วย)
+   พ่อ    3 ฉบับ (AIA): ตลอดชีพ 48,000 + สัญญาเพิ่มเติม 27,000 · บำนาญ 60,000 · PA 3,600 ชำระรายเดือน (งวดละ 300)              → 138,600
+   แม่    3 ฉบับ (3 บริษัท): สะสมทรัพย์ชำระครบแล้ว (หลัก 40,000 ไม่นับ · สัญญาเพิ่มเติม 12,000 นับ) · โรคร้ายแรง 24,000 ราย 6 เดือน
+          · ตลอดชีพขาดอายุ 15,000 ไม่นับ · ตัวแทนกำหนดค่าแนะนำเอง: ชีวิต 5,000,000 · อุบัติเหตุ 0 (ไม่ตั้งเป้า)                 → 36,000
+   ลูก    1 ฉบับ: สุขภาพ 21,000 (กรอกชื่อตัวแทนที่ดูแล)                                                                     → 21,000
+   ย่า    ยังไม่มีกรมธรรม์ · ไม่ได้กรอกวันเกิด
+   คนนอก  ไม่ได้อยู่ในครอบครัว (เบี้ย 999,999 ต้องไม่ถูกนับ)
+   ยอดเบี้ยใช้ได้ถึง 1 พ.ย. 2578 (งวดสุดท้ายของฉบับแรกของพ่อ — เหมือนลูกค้าจำลองหลัก)
+═══════════════════════════════════════════════════════════════ */
+function fsFixture() {
+  const fam = { id: 't-fs-fam', name: 'ทดสอบสรุป' };
+  const father = { id: 't-fs-a', firstName: 'พ่อ', lastName: 'ทดสอบสรุป', nickname: 'เอ', familyId: fam.id, dob: yearsAgo(46, 3), income: 1200000,
+    liabilities: [ { id: 't-fs-l1', type: 'home', principal: 2000000 } ],
+    policies: [
+      { id: 't-fs-a1', name: 'ตลอดชีพ 20/99', company: 'AIA', type: 'ตลอดชีพ', number: 'FA1', start: '2016-11-01', end: '2085-11-01', lifeCoverage: 2000000, premium: 48000, payYearsMain: 20,
+        riders: [ { type: 'medical', name: 'H&S', premium: 18000, perVisit: 500000, roomMeal: 4000 }, { type: 'critical', name: 'CI', premium: 9000, ciSevere: 1000000 } ] },
+      { id: 't-fs-a2', name: 'บำนาญ 60', company: 'AIA', type: 'บำนาญ', number: 'FA2', start: '2019-01-15', end: '2065-01-15', lifeCoverage: 500000, premium: 60000, payYearsMain: 25, riders: [] },
+      { id: 't-fs-a3', name: 'PA', company: 'AIA', type: 'PA', number: 'FA3', start: '2026-02-01', end: '2027-02-01', lifeCoverage: 1000000, premium: 3600, payMode: 'รายเดือน', riders: [] },
+    ] };
+  const mother = { id: 't-fs-b', firstName: 'แม่', lastName: 'ทดสอบสรุป', nickname: 'บี', familyId: fam.id, dob: yearsAgo(43, 2), income: 600000,
+    coverageTargets: { life: 5000000, pa: 0 },
+    policies: [
+      { id: 't-fs-b1', name: 'สะสมทรัพย์ 15/25', company: 'AIA', type: 'สะสมทรัพย์', number: 'FB1', start: '2008-05-01', end: '2033-05-01', lifeCoverage: 1000000, premium: 40000, payYearsMain: 15,
+        riders: [ { type: 'medical', name: 'H&S', premium: 12000, perVisit: 300000, roomMeal: 3000 } ] },
+      { id: 't-fs-b2', name: 'โรคร้ายแรง', company: 'ไทยประกันชีวิต', type: 'โรคร้ายแรง', number: 'FB2', start: '2021-09-10', end: '2066-09-10', lifeCoverage: 2000000, premium: 24000, payMode: 'ราย 6 เดือน', riders: [] },
+      { id: 't-fs-b3', name: 'ตลอดชีพ 90/20', company: 'เมืองไทยประกันชีวิต', type: 'ตลอดชีพ', number: 'FB3', start: '2012-01-01', end: '2072-01-01', lifeCoverage: 500000, premium: 15000, status: 'ขาดอายุ', riders: [] },
+    ] };
+  const child = { id: 't-fs-c', firstName: 'ด.ช.ลูก', lastName: 'ทดสอบสรุป', familyId: fam.id, dob: yearsAgo(11, 1),
+    policies: [ { id: 't-fs-c1', name: 'สุขภาพเหมาจ่าย', company: 'AIA', type: 'สุขภาพ', number: 'FC1', start: '2024-04-01', end: '2095-04-01', coverage: 5000000, lifeCoverage: 50000, premium: 21000, agent: 'คุณตัวแทน ทดสอบ', riders: [] } ] };
+  const granny = { id: 't-fs-d', firstName: 'ย่า', lastName: 'ทดสอบสรุป', familyId: fam.id, policies: [] };
+  const outsider = { id: 't-fs-x', firstName: 'คนนอก', lastName: 'ไม่นับ', policies: [ { id: 't-fs-x1', name: 'x', company: 'AIA', type: 'ตลอดชีพ', number: 'FX1', start: '2020-01-01', end: '2090-01-01', lifeCoverage: 9000000, premium: 999999, riders: [] } ] };
+  const user = { id: 't-fs-user', firstName: 'ตัวแทน', lastName: 'ทดสอบ',
+    profile: { phone: '08-0000-0000', aiaCode: '000000', unit: 'MONEY MATCH', licLife: '0000000000', lineId: 'test-line', email: 'agent@example.com' },
+    data: { clients: [father, outsider, mother, child, granny], families: [fam, { id: 't-fs-empty', name: 'ครอบครัวว่าง' }] } };
+  return { user, fam, father, mother, child, granny, outsider };
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -1948,6 +1989,269 @@ async function runAll() {
           writeUsers(us);
         }
       }
+    });
+
+    /* สรุปทั้งครอบครัว + PDF ครอบครัว (family-summary.js · calc.js หมวด 7) — ปุ่มในหน้ารายชื่อลูกค้าและหน้าสรุปกรมธรรม์
+       ตารางของสมาชิกแต่ละคน = ตารางสรุปของคนนั้นเอง (CALC.policySummary) ใช้คอลัมน์ชุดเดียวกันทั้งครอบครัว
+       ยอดรวมของทั้งครอบครัวมีเฉพาะเบี้ยและจำนวนกรมธรรม์ (ความคุ้มครองไม่รวมข้ามคน)
+       กราฟรายคน = ตัวเลขชุดเดียวกับกราฟใยแมงมุมของหน้าสรุปกรมธรรม์ (CALC.coverageAxes)
+       ครอบครัวจำลอง (fsFixture) อยู่ในหน่วยความจำ — หน้าที่เปิดทดสอบถูกสลับให้อ่านข้อมูลจำลองชั่วคราว ไม่มีการบันทึกลงเครื่อง ไม่สั่งพิมพ์จริง
+       วันที่อ้างอิงของตาราง = 20 พ.ย. 2569 (ส่งเข้าไปเอง — ค่าที่คาดไม่เลื่อนตามวันที่รัน) */
+    await group('สรุปทั้งครอบครัว', async () => {
+      const T = 'สรุปทั้งครอบครัว';
+      const FS = window.FamilySummary, C = window.CALC, DAY = '2026-11-20';
+      check(T, 'โหลด family-summary.js และสูตรกลาง CALC.familySummary / CALC.coverageAxes แล้ว', !!(FS && FS.model && FS.printHTML && C && C.familySummary && C.coverageAxes), true);
+      const fx = fsFixture(), J = v => JSON.stringify(v);
+      const inFam = fx.user.data.clients.filter(c => c.familyId === fx.fam.id);
+      const fm = FS.model(fx.user, fx.fam.id, DAY);
+      const keys = m => m.cols.map(x => x.key).join(',');
+      const tx = el => (el ? el.textContent : '').replace(/\s+/g, ' ').trim();
+      const cells = tr => Array.from(tr.children).map(tx);
+      const mk = html => { const d = document.createElement('div'); d.innerHTML = html; return d; };
+
+      /* ── ตัวเลขของครอบครัว (คำนวณมือจาก fsFixture) ── */
+      check(T, 'สมาชิก = ลูกค้าที่อยู่ในครอบครัวนี้ เรียงตามรายชื่อลูกค้า (คนนอกครอบครัวไม่นับ)', fm.sections.map(s => s.id).join(','), 't-fs-a,t-fs-b,t-fs-c,t-fs-d');
+      check(T, 'จำนวน: สมาชิก 4 · กรมธรรม์ที่มีผลบังคับ 6 จากทั้งหมด 7 · ไม่มีผลบังคับ 1 · ชำระครบแล้ว 1', [fm.memberCount, fm.activeCount, fm.totalCount, fm.inactiveCount, fm.paidUpCount].join('/'), '4/6/7/1/1');
+      check(T, 'เบี้ยรวมต่อปีทั้งครอบครัว = 138,600 + 36,000 + 21,000 (เบี้ย 999,999 ของคนนอกไม่นับ)', fm.total.premYear, 195600);
+      check(T, 'เบี้ยเฉลี่ยต่อเดือนทั้งครอบครัว = 195,600 ÷ 12', fm.total.premMonth, 16300);
+      check(T, 'เบี้ยรายงวดทั้งครอบครัวแยกตามงวดชำระ (รายเดือน 300 · ราย 6 เดือน 12,000 — ไม่บวกข้ามงวด)', fm.total.premInst.map(g => g.mode + '=' + g.amount).join(' | '), 'รายเดือน=300 | ราย 6 เดือน=12000');
+      check(T, 'ยอดของแต่ละคน: เบี้ยต่อปี / ฉบับที่มีผลบังคับ / ทั้งหมด', fm.overview.map(o => o.premYear + '/' + o.activeCount + '/' + o.totalCount).join(' | '), '138600/3/3 | 36000/2/3 | 21000/1/1 | 0/0/0');
+      check(T, 'แม่: ฉบับชำระครบแล้วนับเฉพาะเบี้ยสัญญาเพิ่มเติม 12,000 (หลัก 40,000 ไม่นับ) · ฉบับขาดอายุ 15,000 ไม่นับ (เบี้ยที่นับ / ไม่นับ / ชำระครบ / ไม่มีผลบังคับ)',
+        fm.sections[1].m.rows.map(r => [r.premCount, r.premOff, r.paidUp, r.inactive].join('/')).join(' | '), '12000/40000/true/false | 24000/0/false/false | 0/0/false/true');
+      check(T, 'ครบกำหนดชำระเบี้ยของแต่ละฉบับ ณ 20 พ.ย. 2569 (รายปี · รายเดือน · ชำระครบแล้ว · ราย 6 เดือน · สถานะ)',
+        fm.sections.slice(0, 3).map(s => s.m.rows.map(r => r.due).join(',')).join(' | '), '1/11/70,15/1/70,1/12/69 | ชำระครบแล้ว,10/3/70,ขาดอายุ | 1/4/70');
+      const noFam = FS.model(fx.user, 'no-such-family', DAY);
+      check(T, 'ชื่อครอบครัว: เติม “ครอบครัว” ให้ · ชื่อที่ขึ้นต้นด้วยครอบครัวอยู่แล้วไม่เติมซ้ำ · ไม่พบครอบครัว → “ครอบครัว” ไม่มีสมาชิก',
+        [fm.familyName, C.familySummary([], { familyName: 'ครอบครัวสุขใจ' }).familyName, noFam.familyName + '/' + noFam.memberCount + '/' + noFam.hasRows].join(' | '), 'ครอบครัวทดสอบสรุป | ครอบครัวสุขใจ | ครอบครัว/0/false');
+      check(T, 'บรรทัดสรุปใต้ชื่อครอบครัว', fm.statsLine, 'สมาชิก 4 คน · กรมธรรม์ที่มีผลบังคับ 6 ฉบับ (จากทั้งหมด 7 ฉบับ) · เบี้ยรวมประมาณ 195,600 บาท/ปี · ข้อมูล ณ วันที่ 20 พฤศจิกายน 2569');
+      check(T, 'แถบลูกค้า: เติม “คุณ” · มีคำนำหน้าอยู่แล้ว (ด.ช.) ไม่เติม · ชื่อเล่น · อายุเป็นปีเต็ม · ไม่ได้กรอกวันเกิด → ไม่มีอายุ',
+        fm.sections.map(s => s.personName + (s.nickname ? ' (' + s.nickname + ')' : '') + ' ' + s.age).join(' | '), 'คุณพ่อ ทดสอบสรุป (เอ) 46 | คุณแม่ ทดสอบสรุป (บี) 43 | ด.ช.ลูก ทดสอบสรุป 11 | คุณย่า ทดสอบสรุป null');
+
+      /* ── คอลัมน์ชุดเดียวกันทั้งครอบครัว ── */
+      check(T, 'คอลัมน์ของทั้งครอบครัว 18 คอลัมน์: มีบริษัท (3 บริษัท) · ตัวแทนที่ดูแล (ของลูก) · รายงวด (ของพ่อ/แม่) แทนเฉลี่ยต่อเดือน', keys(fm), 'no,company,number,plan,agent,start,end,due,life,tpd,death,room,ai,ci,hb,med,premInst,premYear');
+      check(T, 'ตารางของสมาชิกทุกคนใช้คอลัมน์ชุดเดียวกับของครอบครัว (แม้คนนั้นไม่มีข้อมูลของคอลัมน์นั้น)', fm.sections.every(s => keys(s.m) === keys(fm)), true);
+      check(T, 'ลำพังแต่ละคนเห็นคอลัมน์ไม่เท่ากัน (บริษัท/ตัวแทน/รายงวด — พ่อ: บริษัทเดียว · แม่: 3 บริษัท · ลูก: มีตัวแทน ไม่มีรายงวด) จึงต้องรวมคอลัมน์ทั้งครอบครัว',
+        fm.sections.slice(0, 3).map(s => [s.m.ownShow.company, s.m.ownShow.agent, s.m.ownShow.premInst].join('/')).join(' | '), 'false/false/true | true/false/true | false/true/false');
+      const fam2 = C.familySummary([fx.father, fx.child], { today: DAY, familyName: 'x' });
+      check(T, 'ทั้งครอบครัวเป็นบริษัทเดียว → ซ่อนคอลัมน์บริษัท บอกชื่อบริษัทที่บรรทัดสรุปแทน', keys(fam2).includes('company') + ' / ' + fam2.singleCompany + ' / ' + / · บริษัท AIA · /.test(fam2.statsLine), 'false / AIA / true');
+      const fam3 = C.familySummary([fx.child, fx.granny], { today: DAY });
+      check(T, 'ไม่มีใครชำระรายงวด → ใช้คอลัมน์ “เฉลี่ยต่อเดือน” แทน “รายงวด” · ไม่มีกรมธรรม์ที่ไม่มีผลบังคับ → ไม่มี “(จากทั้งหมด …)”',
+        keys(fam3).includes('premMonth') + ' / ' + keys(fam3).includes('premInst') + ' / ' + /จากทั้งหมด/.test(fam3.statsLine), 'true / false / false');
+
+      /* ── ตัวเลขของแต่ละคน = ตารางสรุปของคนนั้นเอง ── */
+      const own = inFam.map(c => C.policySummary(c.policies, c, { today: DAY }));
+      check(T, 'แถวและแถวรวมของสมาชิกแต่ละคนเท่ากับตารางสรุปของคนนั้นเอง (CALC.policySummary) ทุกค่า',
+        fm.sections.every((s, i) => J(s.m.rows) === J(own[i].rows) && J(s.m.total) === J(own[i].total)), true);
+      check(T, 'เบี้ยรวมของครอบครัว = ผลรวมแถวรวมของสมาชิกทุกคน', own.reduce((s, m) => s + m.total.premYear, 0), fm.total.premYear);
+      check(T, 'แถวรวมของพ่อ: ทุนประกัน 2M + 0.5M · ค่าห้อง 4,000 · AI 1M · CI 1M · ค่ารักษา 500,000',
+        ['life', 'room', 'ai', 'ci', 'med'].map(k => fm.sections[0].m.total.cov[k]).join(' | '), '2500000 | 4000 | 1000000 | 1000000 | 500000');
+
+      /* ── กราฟรายคน: ตัวเลขชุดเดียวกับกราฟใยแมงมุมของหน้าสรุปกรมธรรม์ ── */
+      const pick = (s, ks) => s.axes.filter(a => ks.includes(a.key)).map(a => a.have + '/' + a.recommend + '=' + (a.noTarget ? 'ไม่ตั้งเป้า' : a.pct + '%') + ' ' + a.level).join(' | ');
+      check(T, 'พ่อ: ชีวิต 2M ÷ (10 × รายได้ 1.2M + หนี้ 2M) = 14% · โรคร้ายแรง 1M ÷ 6M = 17% · อุบัติเหตุ 1M ÷ 2.4M = 42%',
+        pick(fm.sections[0], ['life', 'ci', 'pa']), '2000000/14000000=14% danger | 1000000/6000000=17% danger | 1000000/2400000=42% danger');
+      check(T, 'แม่: ใช้ค่าแนะนำที่ตัวแทนกำหนดเอง (ชีวิต 5M → 20%) · กำหนด 0 = ไม่ตั้งเป้า · ฉบับขาดอายุไม่นับในที่มีอยู่ · โรคร้ายแรง 2M ÷ 3M = 67%',
+        pick(fm.sections[1], ['life', 'ci', 'pa']), '1000000/5000000=20% danger | 2000000/3000000=67% warn | 0/0=ไม่ตั้งเป้า none');
+      check(T, 'สมาชิกที่ยังไม่มีกรมธรรม์ไม่มีกราฟ (หน้าสรุปกรมธรรม์ก็ซ่อนกราฟเมื่อยังไม่มีกรมธรรม์)', fm.sections.map(s => s.hasChart).join(','), 'true,true,true,false');
+
+      /* ── เอกสาร (ชุดเดียวกันทั้งบนจอและในไฟล์ PDF) ── */
+      const doc = mk(FS.docHTML(fm, fx.user, { charts: true }));
+      const q = s => doc.querySelectorAll(s).length;
+      const members = Array.from(doc.querySelectorAll('.fs-member'));
+      check(T, 'เอกสาร: ตารางสมาชิก 4 ตาราง · แถวกรมธรรม์ 7 · แถวรวม 3 (คนที่ไม่มีกรมธรรม์ไม่มีแถวรวม) · หัวคอลัมน์ 18 ต่อตาราง',
+        [members.length, q('.fs-table .fs-row:not(.fs-none)'), q('.fs-table .fs-total'), members.slice(0, 3).map(m => m.querySelectorAll('.fs-head th').length).join(',')].join(' / '), '4 / 7 / 3 / 18,18,18');
+      check(T, 'เอกสาร: แถบลูกค้า + หัวคอลัมน์อยู่ใน thead (พิมพ์ซ้ำเมื่อตารางข้ามหน้า) · แถวรวมอยู่ท้าย tbody ไม่ใช้ tfoot',
+        [members[0].querySelectorAll('thead tr').length, tx(members[0].querySelector('thead .fs-person')), q('tfoot'), members[0].querySelector('tbody tr:last-child').className].join(' / '), '2 / คุณพ่อ ทดสอบสรุป (เอ)อายุ 46 ปี / 0 / fs-total');
+      check(T, 'เอกสาร: แถวรวมของพ่อ (ทุนประกัน · ค่าห้อง · AI · CI · ค่ารักษา · รายงวด · เบี้ยต่อปี)',
+        cells(members[0].querySelector('.fs-total')).join('|'), 'รวม 3 กรมธรรม์|2,500,000|||4,000 /วัน|1,000,000|1,000,000||500,000|300รายเดือน|138,600');
+      check(T, 'เอกสาร: แถวรวมของแม่ขึ้น “ที่มีผลบังคับ” (มีฉบับขาดอายุ) และเบี้ย 36,000',
+        cells(members[1].querySelector('.fs-total')).join('|'), 'รวม 2 กรมธรรม์ที่มีผลบังคับ|1,000,000|||3,000 /วัน||2,000,000||300,000|12,000ราย 6 เดือน|36,000');
+      const mrows = Array.from(members[1].querySelectorAll('.fs-row'));
+      check(T, 'เอกสาร: ฉบับชำระครบแล้วของแม่ — ช่องครบกำหนดขึ้น “ชำระครบแล้ว” · เบี้ยแสดงยอดที่ยังนับ 12,000 + บรรทัดสีจาง “ชำระครบ 40,000 ไม่นับ”',
+        cells(mrows[0])[7] + ' | ' + cells(mrows[0])[17] + ' | ' + !!mrows[0].lastElementChild.querySelector('.fs-off'), 'ชำระครบแล้ว | 12,000ชำระครบ 40,000 ไม่นับ | true');
+      check(T, 'เอกสาร: ฉบับขาดอายุของแม่เป็นแถวสีจาง ช่องครบกำหนดขึ้นสถานะ · แถวอื่นไม่จาง', mrows.map(r => r.classList.contains('inactive')).join(',') + ' | ' + cells(mrows[2])[7], 'false,false,true | ขาดอายุ');
+      check(T, 'เอกสาร: ลูก (สุขภาพ) — วงเงินค่ารักษา 5,000,000 และทุนชีวิต 50,000 แยกคอลัมน์ · มีชื่อตัวแทนที่ดูแล',
+        (r => r[4] + ' | ' + r[8] + ' | ' + r[15])(cells(members[2].querySelector('.fs-row'))), 'คุณตัวแทน ทดสอบ | 50,000ทุนชีวิต | 5,000,000');
+      check(T, 'เอกสาร: สมาชิกที่ยังไม่มีกรมธรรม์มีแถบชื่อ + “ยังไม่มีกรมธรรม์” (ไม่มีหัวคอลัมน์และแถวรวม)',
+        tx(members[3]) + ' / ' + members[3].querySelectorAll('.fs-head, .fs-total').length, 'คุณย่า ทดสอบสรุปยังไม่มีกรมธรรม์ / 0');
+      if (!PS) PS = await openPage('plan_summary.html');
+      const sameAsPlan = fm.sections.filter(s => s.m.rows.length).map((s, i) => {
+        const pd0 = mk(PS._pfPolicyTableHTML(s.m));
+        const mine = Array.from(members[i].querySelectorAll('.fs-row, .fs-total')).map(tr => cells(tr).join('|'));
+        const plan = Array.from(pd0.querySelectorAll('.pf-sum-row, .pf-sum-total')).map(tr => cells(tr).join('|'));
+        return mine.length === s.m.rows.length + 1 && J(mine) === J(plan);
+      });
+      check(T, 'เอกสาร: ทุกช่องของตาราง (ทุกแถว + แถวรวม ของสมาชิกทุกคน) ตรงกับตารางในไฟล์สรุปแผนของคนนั้น', sameAsPlan.join(','), 'true,true,true');
+      check(T, 'เอกสาร: ตัวเลขนำ 3 กล่อง (สมาชิก · กรมธรรม์ที่มีผลบังคับ · เบี้ยรวมต่อปี) เป็นตัวเลขเต็ม ตรงกับแถวรวม',
+        Array.from(doc.querySelectorAll('.fs-kpi')).map(tx).join(' | '), 'สมาชิก4 คน | กรมธรรม์ที่มีผลบังคับ6 ฉบับจากทั้งหมด 7 ฉบับ | เบี้ยรวมต่อปีทั้งครอบครัว195,600 บาทเฉลี่ยเดือนละ 16,300 บาท');
+      check(T, 'เอกสาร: สรุปเบี้ยประกันภัยทั้งครอบครัว — สมาชิกละ 1 แถว + แถวรวม (ความคุ้มครองไม่รวมข้ามคน)',
+        Array.from(doc.querySelectorAll('.fs-over-table tbody tr')).map(tr => cells(tr).join('|')).join(' ; '),
+        'คุณพ่อ ทดสอบสรุป (เอ)อายุ 46 ปี|3 ฉบับ|138,600รายเดือน งวดละ 300 ; คุณแม่ ทดสอบสรุป (บี)อายุ 43 ปี|2 ฉบับจากทั้งหมด 3 ฉบับ|36,000ราย 6 เดือน งวดละ 12,000 ; ด.ช.ลูก ทดสอบสรุปอายุ 11 ปี|1 ฉบับ|21,000 ; คุณย่า ทดสอบสรุป|ยังไม่มีกรมธรรม์|- ; รวมเบี้ยประกันภัยต่อปีทั้งครอบครัว|6 ฉบับ|195,600รายเดือน งวดละ 300ราย 6 เดือน งวดละ 12,000');
+      const cardFoot = i => tx(doc.querySelectorAll('.fs-card .fs-card-foot')[i]);
+      check(T, 'การ์ด (จอแคบ) 7 ใบ: ข้อความเบี้ย — รายปี · รายงวด · ชำระครบแล้ว (นับเฉพาะสัญญาเพิ่มเติม) · ไม่มีผลบังคับ',
+        [q('.fs-card'), cardFoot(0), cardFoot(2), cardFoot(3), cardFoot(5)].join(' ; '),
+        '7 ; เบี้ย 75,000 /ปี เฉลี่ย 6,250 /เดือน ; เบี้ย 300 /งวด รายเดือน · 3,600 /ปี ; เบี้ย 12,000 /ปี เฉลี่ย 1,000 /เดือนชำระครบแล้ว 40,000 /ปี · ไม่นับในยอดรวม ; เบี้ย 15,000 /ปี ไม่นับในยอดรวม');
+      check(T, 'การ์ด (จอแคบ): การ์ดรวมของแม่ — เบี้ยรวมต่อปี 36,000 · เฉลี่ย 3,000 /เดือน · รายงวด 12,000 ราย 6 เดือน',
+        /^รวม 2 กรมธรรม์ที่มีผลบังคับ/.test(tx(doc.querySelectorAll('.fs-card-total')[1])) && /เบี้ยรวมต่อปี36,000เฉลี่ย 3,000 \/เดือนรายงวด: 12,000 ราย 6 เดือน$/.test(tx(doc.querySelectorAll('.fs-card-total')[1])), true);
+
+      /* กราฟรายคน */
+      const charts = Array.from(doc.querySelectorAll('.fs-chart'));
+      check(T, 'เอกสาร: กราฟรายคน 3 ใบ (ไม่มีของคนที่ยังไม่มีกรมธรรม์) · ใบละ 6 แกน · วงอ้างอิง 4 วง + เส้นประ 100% + พื้นที่ที่มีอยู่',
+        [charts.length, charts.map(c => c.getAttribute('data-fs-chart')).join(','), charts.every(c => c.querySelectorAll('.fs-axes tbody tr').length === 6 && c.querySelectorAll('svg polygon').length === 6 && c.querySelectorAll('svg text').length === 6)].join(' / '), '3 / t-fs-a,t-fs-b,t-fs-c / true');
+      const axisRow = (i, k) => { const tr = charts[i].querySelector('[data-fs-axis="' + k + '"]'); return cells(tr).join('|') + ' ' + tr.className; };
+      check(T, 'เอกสาร: ตารางข้างกราฟ — มีอยู่ / แนะนำ / % + สถานะ (น้อยเกินไป · ยังไม่เพียงพอ · ไม่ตั้งเป้า · ยังไม่มี)',
+        [axisRow(0, 'life'), axisRow(1, 'ci'), axisRow(1, 'pa'), axisRow(2, 'incomeRep')].join(' ; '),
+        'ชีวิต|2,000,000|14,000,000|14%น้อยเกินไป fs-lv-danger ; โรคร้ายแรง|2,000,000|3,000,000|67%ยังไม่เพียงพอ fs-lv-warn ; อุบัติเหตุ|-|-|—ไม่ตั้งเป้า fs-lv-none ; ค่าชดเชย (฿/วัน)|-|1,500 /วัน|0%ยังไม่มี fs-lv-danger');
+      const sv = mk(FS.radarSVG([{ key: 'life', label: 'ชีวิต', pct: 100, level: 'ok' }, { key: 'health', label: 'สุขภาพ', pct: 150, level: 'ok' }, { key: 'ci', label: 'โรคร้ายแรง', pct: 0, level: 'danger' },
+        { key: 'pa', label: 'อุบัติเหตุ', pct: 60, level: 'warn' }, { key: 'incomeRep', label: 'ค่าชดเชย', pct: 100, level: 'none', noTarget: true }, { key: 'disability', label: 'ทุพพลภาพ', pct: 30, level: 'danger' }], 'ทดสอบ'));
+      const polys = sv.querySelectorAll('polygon'), havePts = polys[polys.length - 1].getAttribute('points').split(' ');
+      check(T, 'กราฟ: แกนบนสุด 100% อยู่บนเส้นประ (รัศมี 80 × 100 ÷ 120) · เกิน 120% วาดที่วงนอกสุด · 0% อยู่ที่จุดศูนย์กลาง · แกนที่ไม่ตั้งเป้าขึ้น “—”',
+        [havePts[0], havePts[1], havePts[2], polys[polys.length - 2].getAttribute('points').split(' ')[0], sv.querySelectorAll('text')[4].textContent].join(' | '), '150.0,49.3 | 219.3,76.0 | 150.0,116.0 | 150.0,49.3 | ค่าชดเชย—');
+      const docNo = mk(FS.docHTML(fm, fx.user, { charts: false }));
+      check(T, 'ไม่แสดงกราฟ: ไม่มีหัวข้อกราฟ และข้อควรทราบไม่มีประโยคเรื่องระดับที่แนะนำ (เอกสารไม่มีตัวเลขแนะนำแล้ว) · ตารางและสรุปเบี้ยยังครบ',
+        [docNo.querySelectorAll('.fs-charts, .fs-chart, svg').length, /ระดับความคุ้มครองที่แนะนำ/.test(docNo.textContent), /ระดับความคุ้มครองที่แนะนำ/.test(doc.textContent), docNo.querySelectorAll('.fs-member').length, docNo.querySelectorAll('.fs-over-table').length].join(' / '), '0 / false / true / 4 / 1');
+
+      /* ข้อควรทราบ · หมายเหตุ · ผู้จัดทำ */
+      const MUST = ['ไม่ใช่เอกสารทางการของบริษัท เอไอเอ จำกัด', 'ผู้ซื้อควรทำความเข้าใจรายละเอียดความคุ้มครองและเงื่อนไขก่อนตัดสินใจทำประกันภัยทุกครั้ง'];
+      const printHtml = FS.printHTML(fm, fx.user, { charts: true, logo: 'assets/logo-h.png' });
+      check(T, 'ข้อควรทราบ: ข้อความบังคับ 2 ข้อ (ไม่ใช่เอกสารทางการของบริษัท · คำเตือนผู้ซื้อ) ครบทั้งบนจอ ฉบับไม่แสดงกราฟ และไฟล์ PDF',
+        [doc.textContent, docNo.textContent, printHtml].map(t => MUST.every(m => t.includes(m))).join(' '), 'true true true');
+      const footOf = f => tx(mk(FS.docHTML(f, fx.user, {})).querySelector('.fs-doc > .fs-foot'));
+      check(T, 'หมายเหตุ: บอกว่าความคุ้มครองแสดงแยกรายคน · เรื่องกรมธรรม์ที่ไม่มีผลบังคับ / เบี้ยสัญญาหลักที่ชำระครบแล้ว มีเฉพาะเมื่อครอบครัวนั้นมี · ไม่มีคำว่า “การันตี”',
+        [/ความคุ้มครองแสดงแยกรายคน/.test(footOf(fm)), /ไม่มีผลบังคับ ไม่นับในแถวรวม/.test(footOf(fm)), /ชำระครบแล้วแสดงเป็นสีจาง/.test(footOf(fm)), /ไม่มีผลบังคับ ไม่นับในแถวรวม/.test(footOf(fam2)), /ชำระครบแล้วแสดงเป็นสีจาง/.test(footOf(fam2)), /การันตี/.test(doc.textContent)].join(' '), 'true true true false false false');
+      const noAgent = mk(FS.docHTML(fm, { data: {} }, {}));
+      check(T, 'ผู้จัดทำ: ชื่อตัวแทน (เติม “คุณ”) · หน่วย · รหัสตัวแทน · เลขใบอนุญาต · ช่องทางติดต่อ — ไม่ได้ตั้งชื่อในโปรไฟล์ → ไม่แสดงกล่องนี้',
+        tx(doc.querySelector('.fs-agent')) + ' / ' + noAgent.querySelectorAll('.fs-agent').length + ' ' + noAgent.querySelector('.fs-end').className,
+        'จัดทำโดยคุณตัวแทน ทดสอบตัวแทนประกันชีวิต AIA · MONEY MATCHรหัสตัวแทน 000000 · ใบอนุญาตตัวแทนประกันชีวิตเลขที่ 0000000000โทร 08-0000-0000 · LINE test-line · agent@example.com / 0 fs-end one');
+      const evil = { id: 't-fs-e', firstName: '<b id="t-fsx">x</b>', lastName: 'A&B', nickname: '<u>n</u>', familyId: 't-fs-ef',
+        policies: [{ name: '<u id="t-fsy">p</u>', company: 'C<1>', number: 'N&1', type: 'ตลอดชีพ', agent: '<s>a</s>', lifeCoverage: 100000, premium: 1000, start: '2024-01-01', end: '2090-01-01', riders: [{ type: 'critical', name: '<em>r</em>', ciSevere: 5 }] }] };
+      const evilDoc = mk(FS.docHTML(C.familySummary([evil], { today: DAY, familyName: '<img id="t-fsz">' }), { firstName: '<q id="t-fsw">u</q>', lastName: 'x', profile: { unit: '<q>' } }, {}));
+      check(T, 'ชื่อครอบครัว / ลูกค้า / แบบประกัน / ตัวแทน ที่มี < > & แสดงเป็นตัวอักษร ไม่ถูกตีความเป็นโค้ด',
+        evilDoc.querySelectorAll('#t-fsx, #t-fsy, #t-fsz, #t-fsw, u, s, em, q, img').length + ' / ' + evilDoc.querySelector('.fs-person').textContent.includes('<b id="t-fsx">x</b> A&B (<u>n</u>)') + ' / ' + evilDoc.querySelector('.fs-plan').textContent.includes('<u id="t-fsy">p</u>') + ' / ' + evilDoc.querySelector('.fs-family').textContent,
+        '0 / true / true / ครอบครัว<img id="t-fsz">');
+
+      /* ── ไฟล์ PDF (หน้าพิมพ์แบบ standalone) ── */
+      const pd = new DOMParser().parseFromString(printHtml, 'text/html');
+      check(T, 'ไฟล์ PDF: หน้า A4 แนวนอน · มีโลโก้และชื่อเอกสาร · ใช้แบบตารางเสมอ (ไม่มีการ์ด/ปุ่ม) · ชื่อไฟล์เริ่มต้น = ชื่อครอบครัว + วันที่',
+        [/@page\{size:A4 landscape;margin:10mm;\}/.test(printHtml), pd.querySelectorAll('.fs-doc.fs-print').length, pd.querySelector('.fs-logo').getAttribute('src'), tx(pd.querySelector('.fs-doc-title')), pd.querySelectorAll('.fs-cards, button').length, pd.title].join(' | '),
+        'true | 1 | assets/logo-h.png | สรุปความคุ้มครองประกันภัยของครอบครัว | 0 | สรุปกรมธรรม์ ครอบครัวทดสอบสรุป (20-11-69)');
+      check(T, 'ไฟล์ PDF: ตารางและตัวเลขชุดเดียวกับบนจอ (แถวกรมธรรม์ 7 · แถวรวม 3 · สรุปเบี้ย 195,600 · กราฟ 3 ใบ)',
+        [pd.querySelectorAll('.fs-table .fs-row:not(.fs-none)').length, pd.querySelectorAll('.fs-table .fs-total').length, /195,600/.test(tx(pd.querySelector('.fs-over-table .fs-total'))), pd.querySelectorAll('.fs-chart').length].join(' / '), '7 / 3 / true / 3');
+      check(T, 'ไฟล์ PDF: กติกาตัดหน้า — ไม่ตัดกลางแถว · หัวตารางไม่ค้างท้ายหน้า · แถวรวมไม่ขึ้นหน้าใหม่ตามลำพัง · กราฟ / สรุปเบี้ย / ผู้จัดทำ + ข้อควรทราบ ไม่ถูกตัดกลาง',
+        [/\.fs-print \.fs-table tr\{break-inside:avoid/.test(printHtml), /\.fs-print \.fs-table thead\{break-after:avoid/.test(printHtml), /\.fs-print \.fs-total\{break-before:avoid/.test(printHtml),
+          /\.fs-chart\{[^}]*break-inside:avoid/.test(printHtml), /\.fs-print \.fs-over\{break-inside:avoid/.test(printHtml), /\.fs-end\{[^}]*break-inside:avoid/.test(printHtml)].join(' '), 'true true true true true true');
+      check(T, 'ไฟล์ PDF: สั่งพิมพ์เองเมื่อฟอนต์และโลโก้โหลดเสร็จ · autoPrint:false ไม่มีคำสั่งพิมพ์ · charts:false ไม่มีกราฟ',
+        [/document\.fonts\.ready/.test(printHtml), /window\.print\(\)/.test(printHtml), /window\.print\(\)/.test(FS.printHTML(fm, fx.user, { autoPrint: false })), /class="fs-chart"/.test(FS.printHTML(fm, fx.user, { charts: false }))].join(' '), 'true true false false');
+
+      /* ── หน้าต่าง “สรุปทั้งครอบครัว” ในหน้ารายชื่อลูกค้า (หน้าทดสอบถูกสลับให้อ่านครอบครัวจำลองชั่วคราว ไม่แตะข้อมูลที่บันทึก) ── */
+      const W = await openPage('clients.html');
+      const D = W.document, WF = W.FamilySummary;
+      const realUser = W.getCurrentUser, realShow = W.showProfile, realOpen = W.open;
+      let opened = null;
+      try {
+        W.getCurrentUser = () => fx.user;
+        W.showProfile = id => { opened = id; };
+        W.renderList();
+        const btns = D.querySelectorAll('.family-group-hdr .fgh-sum');
+        check(T, 'หน้ารายชื่อลูกค้า: แถบชื่อครอบครัวที่มีสมาชิกมีปุ่ม “สรุปครอบครัว” (ครอบครัวที่ยังไม่มีสมาชิกไม่มีแถบ)', btns.length + ' / ' + (btns[0] ? btns[0].textContent : ''), '1 / สรุปครอบครัว');
+        const ov = () => D.getElementById('fs-overlay');
+        btns[0].focus(); btns[0].click();
+        check(T, 'กดปุ่ม → เปิดหน้าต่างเต็มจอ (role dialog) ชื่อครอบครัวที่หัว · โฟกัสอยู่ที่ปุ่มปิด · หน้าด้านหลังไม่เลื่อน',
+          [WF.isOpen(), ov().getAttribute('role') + '/' + ov().getAttribute('aria-modal'), D.getElementById('fs-title').textContent, D.activeElement && D.activeElement.id, D.body.style.overflow, W.getComputedStyle(ov()).position].join(' | '),
+          'true | dialog/true | ครอบครัวทดสอบสรุป | fs-x | hidden | fixed');
+        const fab = D.getElementById('fmenu-fab');
+        check(T, 'หน้าต่างอยู่เหนือปุ่มเมนูลอยมุมขวาล่างของแอป (ไม่อย่างนั้นปุ่มจะทับคอลัมน์เบี้ยฯ ที่ขอบขวา) — มีปุ่มเมนูลอย / หน้าต่างอยู่เหนือกว่า',
+          !!fab + ' / ' + (!!fab && +W.getComputedStyle(ov()).zIndex > +W.getComputedStyle(fab).zIndex), 'true / true');
+        WF.open({ familyId: fx.fam.id, getUser: () => fx.user });
+        check(T, 'สั่งเปิดซ้ำขณะเปิดอยู่ → ยังมีหน้าต่างเดียว', D.querySelectorAll('.fs-overlay').length, 1);
+        const body = D.getElementById('fs-body');
+        const disp = s => W.getComputedStyle(D.querySelector(s)).display;
+        const gridCols = s => W.getComputedStyle(D.querySelector(s)).gridTemplateColumns.split(' ').length;
+        check(T, 'จอกว้าง (1200px): แสดงแบบตาราง 4 ตาราง ไม่ล้นแนวนอน · ตัวอักษรของตาราง 10–13px · กล่องตัวเลข 3 คอลัมน์',
+          [disp('.fs-scroll'), disp('.fs-cards'), D.querySelectorAll('#fs-body .fs-member').length, body.scrollWidth <= body.clientWidth, (f => f >= 10 && f <= 13)(parseFloat(W.getComputedStyle(D.querySelector('.fs-sheet')).fontSize)), gridCols('.fs-kpis')].join(' / '), 'block / none / 4 / true / true / 3');
+        /* ความกว้างคอลัมน์กำหนดเป็น % ชุดเดียวกันทุกตาราง (colgroup) · ตารางจัดแบบ auto เหมือนตารางสรุปของหน้าอื่น — ตัวเลขยาวดันคอลัมน์ได้เล็กน้อย
+           จึงตรวจ 2 ชั้น: สัดส่วนที่กำหนดต้องเท่ากันทุกตาราง (ตรงตัว) และขอบคอลัมน์ที่วัดได้จริงต้องห่างกันไม่เกิน 4px */
+        const famTabs = Array.from(D.querySelectorAll('#fs-body .fs-table')).slice(0, 3);
+        const colW = famTabs.map(t => Array.from(t.querySelectorAll('colgroup col')).map(c => c.style.width).join(','));
+        check(T, 'จอกว้าง: ตารางของสมาชิกทุกคนกำหนดความกว้างคอลัมน์ชุดเดียวกัน 18 คอลัมน์ (สัดส่วน % ตามความกว้างของ CALC.SUM_COLS)',
+          colW.length === 3 && colW.every(w => w === colW[0]) && colW[0].split(',').length === 18 && colW[0] === fm.cols.map(x => parseFloat((x.w / fm.cols.reduce((s, y) => s + y.w, 0) * 100).toFixed(2)) + '%').join(','), true);
+        const lefts = famTabs.map(t => Array.from(t.querySelectorAll('.fs-head th')).map(th => th.getBoundingClientRect().left));
+        check(T, 'จอกว้าง: คอลัมน์ของตารางสมาชิกทุกคนตรงแนวเดียวกัน (ขอบคอลัมน์ที่วัดได้ต่างกันไม่เกิน 4px)', lefts.length === 3 && lefts.every(l => l.length === 18 && l.every((x, i) => Math.abs(x - lefts[0][i]) <= 4)), true);
+        W.frameElement.style.width = '375px';
+        check(T, 'จอแคบ (375px): เปลี่ยนเป็นการ์ดกรมธรรม์ 7 ใบ (ซ่อนตาราง) ไม่ล้นแนวนอน · กล่องตัวเลข 2 คอลัมน์ · กราฟเรียงลงมาทีละใบ',
+          [disp('.fs-scroll'), disp('.fs-cards'), D.querySelectorAll('#fs-body .fs-card').length, body.scrollWidth <= body.clientWidth, gridCols('.fs-kpis'), gridCols('.fs-chart-grid')].join(' / '), 'none / block / 7 / true / 2 / 1');
+        W.frameElement.style.width = '1200px';
+        const cb = D.getElementById('fs-charts-on');
+        cb.click();
+        const off = D.querySelectorAll('#fs-body .fs-chart').length + '/' + WF.charts();
+        cb.click();
+        check(T, 'ตัวเลือก “แสดงกราฟรายคน”: เอาออก → กราฟหาย · ติ๊กกลับ → กราฟกลับมา 3 ใบ', off + ' | ' + D.querySelectorAll('#fs-body .fs-chart').length + '/' + WF.charts(), '0/false | 3/true');
+        let written = '', openArgs = null;
+        W.open = function () { openArgs = Array.from(arguments); return { document: { open() {}, write(h) { written += h; }, close() {} } }; };
+        D.getElementById('fs-pdf').click();
+        check(T, 'ปุ่ม “สร้าง PDF ทั้งครอบครัว”: เขียนหน้าพิมพ์ลงหน้าต่างใหม่ (จำลองหน้าต่าง ไม่สั่งพิมพ์จริง) — A4 แนวนอน ตารางครบ 4 คน มีคำสั่งพิมพ์และข้อความบังคับ',
+          [openArgs && openArgs[1], /@page\{size:A4 landscape/.test(written), (written.match(/class="fs-member"/g) || []).length, written.includes('window.print()'), MUST.every(m => written.includes(m))].join(' / '), '_blank / true / 4 / true / true');
+        W.open = () => null;
+        const how = WF.printDoc(WF.printHTML(WF.model(fx.user, fx.fam.id, DAY), fx.user, { autoPrint: false, logo: '' }));
+        const pf = D.getElementById('fs-print-frame');
+        check(T, 'หน้าต่างใหม่ถูกบล็อก → เขียนหน้าพิมพ์ลง iframe ซ่อนในหน้าเดิมแทน (ทดสอบด้วยหน้าพิมพ์ที่ไม่มีคำสั่งพิมพ์)',
+          how + ' / ' + !!(pf && pf.contentDocument.querySelector('.fs-doc.fs-print')) + ' / ' + (pf ? pf.style.opacity + pf.style.pointerEvents : ''), 'frame / true / 0none');
+        if (pf) pf.remove();
+        D.querySelector('#fs-body [data-fs-open="t-fs-b"]').click();
+        check(T, 'กดชื่อสมาชิกในสรุปเบี้ย → ปิดหน้าต่าง คืนการเลื่อนของหน้า แล้วเปิดข้อมูลของคนนั้น', WF.isOpen() + ' / ' + opened + ' / [' + D.body.style.overflow + ']', 'false / t-fs-b / []');
+        btns[0].focus(); btns[0].click();
+        D.dispatchEvent(new W.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        check(T, 'Esc → ปิดหน้าต่าง · โฟกัสกลับไปที่ปุ่มที่กดเปิด', WF.isOpen() + ' / ' + !ov() + ' / ' + (D.activeElement === btns[0]), 'false / true / true');
+        WF.open({ familyId: fx.fam.id, getUser: () => ({ data: { clients: [fx.granny], families: [fx.fam] } }), today: DAY });
+        const noPol = [D.getElementById('fs-pdf').disabled, D.getElementById('fs-msg').textContent, W.getComputedStyle(D.getElementById('fs-charts-wrap')).display, D.querySelectorAll('#fs-body .fs-member').length].join(' / ');
+        WF.close();
+        WF.open({ familyId: 't-fs-empty', getUser: () => fx.user, today: DAY });
+        const empty = tx(D.getElementById('fs-body')) + ' / ' + D.getElementById('fs-pdf').disabled + ' / ' + D.getElementById('fs-title').textContent;
+        WF.close();
+        check(T, 'ครอบครัวที่ยังไม่มีกรมธรรม์เลย: ปุ่ม PDF กดไม่ได้ พร้อมบอกเหตุผล · ไม่มีตัวเลือกกราฟ', noPol, 'true / สมาชิกในครอบครัวนี้ยังไม่มีกรมธรรม์ — เพิ่มกรมธรรม์ก่อนจึงจะสร้าง PDF ได้ / none / 1');
+        check(T, 'ครอบครัวที่ยังไม่มีสมาชิก: ขึ้นข้อความแทนเอกสาร ปุ่ม PDF กดไม่ได้', empty, 'ครอบครัวนี้ยังไม่มีสมาชิก / true / ครอบครัวว่าง');
+      } finally {
+        WF.close(); WF.charts(true);
+        const left = D.getElementById('fs-print-frame'); if (left) left.remove();
+        W.frameElement.style.width = '1200px';
+        W.getCurrentUser = realUser; W.showProfile = realShow; W.open = realOpen;
+        W.renderList();
+      }
+      check(T, 'หน้ารายชื่อลูกค้า: คืนข้อมูลจริงแล้วไม่มีครอบครัวจำลองค้างในรายชื่อ และไม่มีอะไรถูกบันทึกลงเครื่อง',
+        /ทดสอบสรุป/.test(D.getElementById('client-list-el').textContent) + ' / ' + /t-fs-/.test(localStorage.getItem('aia_users') || ''), 'false / false');
+
+      /* ── ปุ่ม “สรุปทั้งครอบครัว” ในหน้าสรุปกรมธรรม์ (ท้ายแถบสมาชิกครอบครัว) ── */
+      const P = await openPage('policies.html');
+      const PD = P.document, realPU = P.getCurrentUser, realDetail = P.showDetail;
+      let detail = null;
+      check(T, 'กราฟรายคนใช้ตัวเลขชุดเดียวกับกราฟใยแมงมุมของหน้าสรุปกรมธรรม์ (มีอยู่ / แนะนำ / % / ระดับ) ทุกแกน ทุกคน',
+        fm.sections.every(s => J(s.axes.map(a => [a.key, a.have, a.recommend, a.pct, a.level])) === J(P.coverageAxisRows(s.client.policies || [], s.client).map(a => [a.key, a.have, a.recommend, a.pct, a.level]))), true);
+      check(T, 'หน้าสรุปกรมธรรม์: ฟังก์ชันกราฟของหน้ายังมีไอคอน/คำอธิบายของแต่ละแกนครบ 6 แกน (ส่วนตัวเลขย้ายไปสูตรกลาง)',
+        P.coverageAxisRows(fx.father.policies, fx.father).map(a => (a.icon && a.gapLabel && a.tip && a.hint ? a.key : '?')).join(','), 'life,health,ci,pa,incomeRep,disability');
+      try {
+        check(T, 'หน้าสรุปกรมธรรม์: ลูกค้าที่ไม่ได้อยู่ในครอบครัว → ไม่มีแถบครอบครัว ไม่มีปุ่ม', PD.getElementById('cib-family').style.display + ' / ' + PD.querySelectorAll('#family-sum-btn').length, 'none / 0');
+        const clone = JSON.parse(JSON.stringify(realPU()));
+        const me = clone.data.clients.find(c => c.id === TEST_ID);
+        me.familyId = fx.fam.id;
+        clone.data.families = (clone.data.families || []).concat([fx.fam]);
+        clone.data.clients.push(JSON.parse(JSON.stringify(fx.mother)));
+        P.getCurrentUser = () => clone;
+        P.showDetail = id => { detail = id; };
+        P.render();
+        const sb = PD.getElementById('family-sum-btn');
+        check(T, 'หน้าสรุปกรมธรรม์: ลูกค้าที่อยู่ในครอบครัว → ปุ่ม “สรุปทั้งครอบครัว” ท้ายแถบสมาชิก', (sb ? sb.textContent : '') + ' / ' + PD.querySelectorAll('#cib-family .family-pill').length, 'สรุปทั้งครอบครัว / 1');
+        sb.click();
+        const pm = P.FamilySummary.model(clone, fx.fam.id);
+        check(T, 'หน้าสรุปกรมธรรม์: กดปุ่ม → หน้าต่างของครอบครัวนั้น สมาชิก 2 คน · แถวรวมของลูกค้าที่เปิดอยู่ = แถวรวมของตารางในหน้านี้',
+          [P.FamilySummary.isOpen(), PD.getElementById('fs-title').textContent, PD.querySelectorAll('#fs-body .fs-member').length, pm.sections[0].m.total.premYear === P.buildPolicySummary(me.policies, me).total.premYear,
+            tx(PD.querySelector('#fs-body .fs-member .fs-total')).includes(P.CALC.sumFmt(pm.sections[0].m.total.premYear))].join(' / '), 'true / ครอบครัวทดสอบสรุป / 2 / true / true');
+        PD.querySelector('#fs-body [data-fs-open="t-fs-b"]').click();
+        check(T, 'หน้าสรุปกรมธรรม์: กดชื่อสมาชิก → ปิดหน้าต่าง แล้วเปิดสรุปกรมธรรม์ของคนนั้น', P.FamilySummary.isOpen() + ' / ' + detail, 'false / t-fs-b');
+      } finally {
+        P.FamilySummary.close(); P.getCurrentUser = realPU; P.showDetail = realDetail; P.render();
+      }
+      check(T, 'หน้าสรุปกรมธรรม์: คืนข้อมูลจริงแล้วแถบครอบครัวถูกซ่อนตามเดิม และตารางกลับเป็นของลูกค้าจำลอง 4 ฉบับ',
+        PD.getElementById('cib-family').style.display + ' / ' + PD.querySelectorAll('#policy-tbody .sum-row').length, 'none / 4');
     });
 
     await group('ภาษี — ลดหย่อนข้ามหน้า', async () => {
