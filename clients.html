@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="style.css">
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
-  <script src="icons.js"></script><script src="calc.js"></script><script src="sidebar-scroll.js"></script>
+  <script src="icons.js"></script><script src="calc.js"></script><script src="office-import.js"></script><script src="sidebar-scroll.js"></script>
   <script src="flow-nav.js"></script>
   <script>
     firebase.initializeApp({
@@ -551,6 +551,15 @@
       .profile-hero-actions { position: static; margin-top: 12px; }
       .profile-hero { flex-wrap: wrap; }
     }
+    /* แถบบน: ข้อความในปุ่มไม่ตัดบรรทัด · จอแคบ ปุ่มนำเข้าเหลือคำว่า “นำเข้า” (ชื่อเต็มอยู่ใน title และหัวหน้าต่าง) และลดระยะขอบ ให้หัวข้อกับปุ่มทั้งสองอยู่แถวเดียว */
+    .app-topbar-right button { white-space: nowrap; }
+    @media (max-width: 900px) { #btn-office-import .tb-wide { display: none; } }
+    @media (max-width: 480px) {
+      .app-topbar { padding-left: 16px; padding-right: 16px; gap: 8px; }
+      .app-topbar-right { gap: 8px; }
+      .app-topbar-right button { padding-left: 12px; padding-right: 12px; }
+      .app-topbar-left .tb-date { font-size: .76rem; white-space: nowrap; }
+    }
   </style>
   <!-- PWA -->
   <link rel="manifest" href="manifest.json">
@@ -631,6 +640,7 @@
         <div class="tb-date" id="topbar-date"></div>
       </div>
       <div class="app-topbar-right">
+        <button class="btn-app-ghost" id="btn-office-import" onclick="openOfficeImport()" title="นำเข้าลูกค้าและกรมธรรม์จากแอปสรุปกรมธรรม์ของสำนักงาน (ไฟล์ .xlsx)">นำเข้า<span class="tb-wide">จากแอปสรุปกรมธรรม์</span></button>
         <button class="btn-app-primary" onclick="toggleAddForm()">+ เพิ่มลูกค้า</button>
       </div>
     </div>
@@ -965,6 +975,19 @@
   function updateCurrentUser(fn) {
     const all = getUsers(); const idx = all.findIndex(u => u.id === uid);
     if (idx === -1) return; fn(all[idx]); saveUsers(all);
+  }
+
+  /* นำเข้าจากแอปสรุปกรมธรรม์ของสำนักงาน (office-import.js) — เพิ่มอย่างเดียว ไม่แก้ทับข้อมูลที่มีอยู่ · ปิดหน้าต่างแล้ววาดรายชื่อใหม่ */
+  function openOfficeImport() {
+    if (!window.OfficeImport) { alert('โหลดส่วนนำเข้าไม่สำเร็จ — ตรวจการเชื่อมต่ออินเทอร์เน็ตแล้วเปิดหน้านี้ใหม่'); return; }
+    OfficeImport.open({
+      getUser: getCurrentUser,
+      update: updateCurrentUser,
+      onDone: () => {
+        renderList();
+        if (selectedClientId && (getCurrentUser()?.data?.clients || []).some(c => c.id === selectedClientId)) showProfile(selectedClientId);
+      },
+    });
   }
 
   const TYPE_ICONS = { 'ชีวิต':'🛡️','สุขภาพ':'❤️','โรคร้ายแรง':'🏥','อุบัติเหตุ':'🚑','บำนาญ':'🏦','รถยนต์':'🚗','อื่นๆ':'📄' };
@@ -1417,7 +1440,7 @@
     /* ยอดสรุปนับเฉพาะกรมธรรม์ที่มีผลบังคับ และเบี้ยที่ชำระเป็นงวด (CALC หมวด 4a) · รายการ "กรมธรรม์ล่าสุด" ด้านล่างยังแสดงทุกฉบับ */
     const allPolicies   = client.policies || [];
     const policies      = CALC.activePolicies(allPolicies);
-    const totalCoverage = policies.reduce((s,p) => s + (p.coverage||0), 0);
+    const totalCoverage = policies.reduce((s,p) => s + CALC.primaryCoverage(p), 0);   /* ทุนหลักตามประเภท — สูตรเดียวกับหน้าสรุปกรมธรรม์ (เดิมอ่านช่อง coverage ของกรมธรรม์รุ่นเก่า → ขึ้น ฿0) */
     const totalPremium  = policies.reduce((s,p) => s + CALC.premiumYear(p), 0);
     const annuityPrem   = policies.filter(p=>p.type==='บำนาญ').reduce((s,p)=>s+CALC.premiumYear(p), 0);
     const otherPrem     = policies.filter(p=>p.type!=='บำนาญ').reduce((s,p)=>s+CALC.premiumYear(p), 0);

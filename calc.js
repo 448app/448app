@@ -1018,6 +1018,17 @@
      ต่างจากกราฟใยแมงมุมที่นับ "ทุนชีวิต" เฉพาะแบบคุ้มครองชีวิต — ที่นี่เป็นรายการตามกรมธรรม์ ไม่ใช่การวิเคราะห์ความพอเพียง */
   const SUM_LIFE_TYPES = ['', 'ชีวิต', 'ทุนชีวิต', 'ตลอดชีพ', 'สะสมทรัพย์', 'Unit Linked', 'บำนาญ', 'เกษียณ', 'ลดหย่อนภาษี', 'ลงทุน', 'การศึกษา', 'ส่งมอบ'];
 
+  /* ทุนหลักของกรมธรรม์ 1 ฉบับ ตามประเภท: สุขภาพ = วงเงินสุขภาพ · โรคร้ายแรง = ทุนโรคร้ายแรง · อุบัติเหตุ (รุ่นเก่า) = ทุนอุบัติเหตุ · นอกนั้น = เงินเอาประกัน
+     ฟอร์มปัจจุบันเก็บทุนหลักของทุกประเภทไว้ที่ lifeCoverage (ช่อง coverage / riderXxxCov เป็นของกรมธรรม์รุ่นเก่า จึงดูก่อนแล้วค่อยถอยมาที่ lifeCoverage)
+     ตารางสรุป (summaryCoverage) · ยอด “ความคุ้มครองรวม” ของหน้ารายชื่อลูกค้า ใช้ตัวนี้ (= primaryCovOf ของหน้าสรุปกรมธรรม์) */
+  function primaryCoverage(p) {
+    p = p || {};
+    return Number(p.type === 'สุขภาพ' ? (p.coverage || p.lifeCoverage)
+      : p.type === 'โรคร้ายแรง' ? (p.riderCriticalCov || p.lifeCoverage)
+      : p.type === 'อุบัติเหตุ' ? (p.riderAccidentCov || p.lifeCoverage)
+      : p.lifeCoverage) || 0;
+  }
+
   /* ความคุ้มครองของกรมธรรม์ 1 ฉบับ แยกตามคอลัมน์ → { life:[{amount,unit,note}], tpd:[], … }
      สัญญาหลัก: สุขภาพ → ค่ารักษา · โรคร้ายแรง → CI · PA/อุบัติเหตุ → AI (ทุนหลักตามกติกาเดียวกับ primaryCovOf ของหน้าสรุปกรมธรรม์)
      · แบบประกันชีวิตทุกแบบ → ทุนประกัน · ที่เหลือ (รถยนต์ ฯลฯ) → อื่น ๆ
@@ -1033,10 +1044,7 @@
     const of = t => riders.filter(r => r.type === t);
     const has = t => riders.some(r => r.type === t);
     const isHealth = p.type === 'สุขภาพ', isCI = p.type === 'โรคร้ายแรง', isAccident = p.type === 'อุบัติเหตุ' || p.type === 'PA';
-    const primary = isHealth ? (p.coverage || p.lifeCoverage || 0)
-      : isCI ? (p.riderCriticalCov || p.lifeCoverage || 0)
-      : p.type === 'อุบัติเหตุ' ? (p.riderAccidentCov || p.lifeCoverage || 0)
-      : (p.lifeCoverage || 0);
+    const primary = primaryCoverage(p);
 
     if (isHealth) {
       add('med', primary);
@@ -1069,6 +1077,38 @@
     if (!has('income')) add('hb', p.riderIncomeDaily, p.riderIncomeName, '/วัน');
     if (!has('disability')) add('tpd', p.riderDisabilityMonthly, p.riderDisabilityName, '/เดือน');
     return cov;
+  }
+
+  /* ทางกลับของ summaryCoverage: หมวด (คอลัมน์) ของตารางสำนักงาน + จำนวนเงิน → ช่องของสัญญาเพิ่มเติมที่คอลัมน์นั้นอ่าน
+     ใช้ชุดเดียวกันทั้ง "เพิ่มจากรูป" (policy-scan.js) และ "นำเข้าจากแอปสรุปกรมธรรม์" (office-import.js)
+     · เหมาจ่ายต่อปี: วงเงินต่อครั้ง = วงเงินต่อปี (ไม่มีวงเงินย่อยต่อครั้ง) · หมวดที่ไม่ใช่สัญญาเพิ่มเติม (ทุนประกัน ฯลฯ) หรือจำนวนเงินไม่ใช่ตัวเลข → null */
+  const SUM_RIDER_MAP = {
+    'ค่ารักษาเหมาจ่าย': a => ({ type: 'medical', treatmentType: 'เหมาจ่าย', perYear: a, perVisit: a }),
+    'ค่าห้อง': a => ({ type: 'medical', treatmentType: 'ตามตาราง', roomMeal: a }),
+    'HB': a => ({ type: 'income', dailyComp: a }),
+    'CI/ECIR': a => ({ type: 'critical', ciSevere: a }),
+    'มรณ/มะเร็ง': a => ({ type: 'critical', ciDeath: a }),
+    'AI': a => ({ type: 'accident', deathByAccident: a }),
+    'ทุพพลภาพ': a => ({ type: 'disability', disabilityAmt: a }),
+  };
+  function riderFromCategory(category, amount) {
+    const make = SUM_RIDER_MAP[category], a = Number(amount);
+    return make && a > 0 ? make(a) : null;
+  }
+  /* เดาประเภทกรมธรรม์จากชื่อแบบประกัน ('' = เดาไม่ได้ — ผู้เรียกตั้งค่าเริ่มต้นเองและบอกผู้ใช้ให้ตรวจ) */
+  const POLICY_TYPE_RULES = [
+    [/บำนาญ|annuity/i, 'บำนาญ'],
+    [/ยูนิต\s*ลิงค์|ยูนิต\s*ลิงก์|unit\s*link|อิสระ|issara|อินฟินิท|infinite|เวลท์|เวลธ์|wealth/i, 'Unit Linked'],
+    [/สะสมทรัพย์|ออมทรัพย์|เอ็นดาวเม้นท์|endowment|เซฟวิ่ง|saving/i, 'สะสมทรัพย์'],
+    [/ชั่วระยะเวลา|เทอม|\bterm\b/i, 'ทุนชีวิต'],
+    [/อุบัติเหตุ|\bPA\b/, 'PA'],
+    [/โรคร้ายแรง|มะเร็ง|แคนเซอร์|\bCI\b/, 'โรคร้ายแรง'],
+    [/สุขภาพ|health/i, 'สุขภาพ'],
+    [/ตลอดชีพ|เพย์\s*ไลฟ์|pay\s*life|whole\s*life/i, 'ตลอดชีพ'],
+  ];
+  function guessPolicyType(planName) {
+    const rule = POLICY_TYPE_RULES.find(x => x[0].test(planName || ''));
+    return rule ? rule[1] : '';
   }
 
   /* งวดชำระเบี้ยถัดไปของกรมธรรม์ → { date: 'YYYY-MM-DD' (ว่าง = ไม่มีงวดที่ต้องชำระ), text: ข้อความในช่อง "ครบกำหนดชำระเบี้ยฯ" }
@@ -1192,5 +1232,6 @@
     HEALTH_ROWS, HEALTH_TIER, hospitalTier, healthRecommend, healthFromPolicies, healthCalc,
     COVER_TARGETS, coverTarget, setCoverTarget, recommendCoverage, LIFE_TYPES, legacyCover,
     SUM_COLS, SUM_LIFE_TYPES, sumShortDate, sumLongDate, sumFmt, summaryCoverage, policyDue, summaryDue, policySummary,
+    riderFromCategory, guessPolicyType, primaryCoverage,
   };
 })();

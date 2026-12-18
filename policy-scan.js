@@ -421,20 +421,9 @@
   }
 
   /* ═══════════════ ข้อความที่อ่านได้ → กรมธรรม์ของ 448app ═══════════════ */
-  const TYPE_RULES = [
-    [/บำนาญ|annuity/i, 'บำนาญ'],
-    [/ยูนิต\s*ลิงค์|ยูนิต\s*ลิงก์|unit\s*link|อิสระ|issara|อินฟินิท|infinite|เวลท์|เวลธ์|wealth/i, 'Unit Linked'],
-    [/สะสมทรัพย์|ออมทรัพย์|เอ็นดาวเม้นท์|endowment|เซฟวิ่ง|saving/i, 'สะสมทรัพย์'],
-    [/ชั่วระยะเวลา|เทอม|\bterm\b/i, 'ทุนชีวิต'],
-    [/อุบัติเหตุ|\bPA\b/, 'PA'],
-    [/โรคร้ายแรง|มะเร็ง|แคนเซอร์|\bCI\b/, 'โรคร้ายแรง'],
-    [/สุขภาพ|health/i, 'สุขภาพ'],
-    [/ตลอดชีพ|เพย์\s*ไลฟ์|pay\s*life|whole\s*life/i, 'ตลอดชีพ'],
-  ];
-  function guessType(planName) {
-    const rule = TYPE_RULES.find(x => x[0].test(planName || ''));
-    return rule ? rule[1] : '';
-  }
+  /* ประเภทจากชื่อแบบประกัน และ หมวดของตารางสรุป → ช่องของสัญญาเพิ่มเติม: กติกากลางใน calc.js หมวด 6
+     (ชุดเดียวกับที่ "นำเข้าจากแอปสรุปกรมธรรม์" ใช้ — office-import.js) */
+  function guessType(planName) { return window.CALC.guessPolicyType(planName); }
   const fmtBaht = n => Number(n).toLocaleString('th-TH', { maximumFractionDigits: 2 });
   function fmtThaiDate(iso) {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
@@ -443,17 +432,6 @@
     return Number(m[3]) + ' ' + mon + ' ' + (Number(m[1]) + 543);
   }
   const rid = () => 'rd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-
-  /* หมวดของตารางสรุป → สัญญาเพิ่มเติมของ 448app (ช่องที่หน้าสรุป/กราฟใยแมงมุมอ่าน)
-     เหมาจ่ายต่อปี: วงเงินต่อครั้ง = วงเงินต่อปี (ไม่มีวงเงินย่อยต่อครั้ง) */
-  const RIDER_MAP = {
-    'ค่ารักษาเหมาจ่าย': a => ({ type: 'medical', treatmentType: 'เหมาจ่าย', perYear: a, perVisit: a }),
-    'ค่าห้อง': a => ({ type: 'medical', treatmentType: 'ตามตาราง', roomMeal: a }),
-    'HB': a => ({ type: 'income', dailyComp: a }),
-    'CI/ECIR': a => ({ type: 'critical', ciSevere: a }),
-    'AI': a => ({ type: 'accident', deathByAccident: a }),
-    'ทุพพลภาพ': a => ({ type: 'disability', disabilityAmt: a }),
-  };
 
   /**
    * parsed (จาก parseText) + ลูกค้า → { policy, warnings[], info[], extra }
@@ -497,9 +475,9 @@
     /* สัญญาเพิ่มเติม */
     const skipped = [];
     parsed.riders.forEach(r => {
-      const make = RIDER_MAP[r.category];
-      if (!make || !(r.amount > 0)) { skipped.push(r.name + (r.amount ? ' ' + fmtBaht(r.amount) : '')); return; }
-      const rider = Object.assign({ id: rid(), name: r.name, payToAge: '', coverToAge: '', premium: '' }, make(r.amount));
+      const part = window.CALC.riderFromCategory(r.category, r.amount);   /* หมวด → ช่องที่หน้าสรุป/กราฟใยแมงมุมอ่าน */
+      if (!part) { skipped.push(r.name + (r.amount ? ' ' + fmtBaht(r.amount) : '')); return; }
+      const rider = Object.assign({ id: rid(), name: r.name, payToAge: '', coverToAge: '', premium: '' }, part);
       if (r.premium) rider.premium = Math.round(r.premium * mode.perYear * 100) / 100;
       p.riders.push(rider);
     });

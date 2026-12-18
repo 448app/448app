@@ -46,7 +46,10 @@
   <script src="drive-config.js"></script>
   <script src="drive-sync.js"></script>
   <!-- ทดสอบตัวแยกข้อมูลกรมธรรม์จากข้อความ OCR + ตัวอ่านของ Google แบบจำลอง (ไม่ติดต่อ Google · ไม่รันตัวอ่านจริง) -->
+  <script src="calc.js"></script>
   <script src="policy-scan.js"></script>
+  <!-- ทดสอบการนำเข้าจากแอปสรุปกรมธรรม์ของสำนักงาน: ไฟล์ .xlsx จำลองสร้างในหน้านี้เอง (ไม่ใช้ไฟล์จริง ไม่ติดต่อ Google) -->
+  <script src="office-import.js"></script>
 </head>
 <body>
 <div class="wrap">
@@ -266,6 +269,175 @@ function refEducation(age, lump, monthly) {
   let bal = lump, short = 0;
   for (let y = 0; y < costByYear.length; y++) { bal = bal * 1.04 + yc - (costByYear[y] || 0); if (bal < 0) { short += -bal; bal = 0; } }
   return { total, gap: short, surplus: bal };
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   นำเข้าจากแอปสรุปกรมธรรม์ (office-import.js) — ตัวช่วยของกลุ่มทดสอบ · ข้อมูลสมมติทั้งหมด
+   ชีตจำลองใช้หัวคอลัมน์ชุดเดียวกับฐานข้อมูลของแอปเดิม (TABLES ใน Code.gs) · ไฟล์ .xlsx สร้างในหน้านี้เอง ไม่ใช้ไฟล์จริงของใคร
+═══════════════════════════════════════════════════════════════ */
+const OI_LABELS = {
+  customers: { sheet: 'ลูกค้า', cols: [['id', 'รหัสลูกค้า'], ['name', 'ชื่อ-นามสกุล'], ['nickname', 'ชื่อเล่น'], ['family', 'ครอบครัว'], ['birthDate', 'วันเกิด'], ['phone', 'เบอร์โทร'],
+    ['lineId', 'LINE ID'], ['email', 'อีเมล'], ['occupation', 'อาชีพ'], ['note', 'หมายเหตุ'], ['folderId', 'โฟลเดอร์ Drive'], ['radarTargets', 'ระดับแนะนำของกราฟ'], ['hideAdvice', 'ซ่อนคำแนะนำ'],
+    ['createdBy', 'สร้างโดย'], ['createdAt', 'สร้างเมื่อ']] },
+  policies: { sheet: 'กรมธรรม์', cols: [['id', 'รหัสกรมธรรม์'], ['customerId', 'รหัสลูกค้า'], ['parentId', 'รหัสสัญญาหลัก'], ['company', 'บริษัท'], ['policyNo', 'เลขที่กรมธรรม์'], ['planName', 'แบบประกัน'],
+    ['planDetail', 'รายละเอียดแบบประกัน'], ['agentName', 'ตัวแทนที่ดูแล'], ['startDate', 'วันเริ่มต้น'], ['endDate', 'วันสิ้นสุด'], ['term', 'ระยะเวลา'], ['payYears', 'ชำระเบี้ย (ปี)'], ['premium', 'เบี้ยประกัน'],
+    ['premiumMode', 'งวดชำระ'], ['paymentChannel', 'ช่องทางชำระ'], ['status', 'สถานะ'], ['inSummary', 'แสดงในสรุป'], ['sortOrder', 'ลำดับ'], ['note', 'หมายเหตุ'], ['files', 'ไฟล์แนบ'], ['createdBy', 'สร้างโดย']] },
+  coverages: { sheet: 'ความคุ้มครอง', cols: [['id', 'รหัสรายการ'], ['policyId', 'รหัสกรมธรรม์'], ['customerId', 'รหัสลูกค้า'], ['category', 'หมวด'], ['detail', 'รายละเอียดความคุ้มครอง'],
+    ['amount', 'จำนวนเงิน'], ['unit', 'หน่วย'], ['order', 'ลำดับ']] },
+};
+/* ข้อมูลจำลองของแอปเดิม: ลูกค้า 5 แถว · กรมธรรม์ 20 แถว = กรมธรรม์หลัก 14 (รวม P-10 ที่สัญญาหลักถูกลบ) + สัญญาเพิ่มเติมที่เพิ่มแยก 5 + ไม่มีเจ้าของ 1 · ความคุ้มครอง 34 รายการ
+   ค่าที่คาดในกลุ่มทดสอบคำนวณมือจากชุดนี้ (แก้ตัวเลขที่นี่ต้องแก้ค่าที่คาดด้วย) */
+function oiFixture() {
+  const customers = [
+    { id: 'C-1', name: 'สมมติ ทดสอบดี', nickname: 'มด', family: 'ครอบครัวทดสอบดี', birthDate: '1988-03-12', phone: '081-111-2222', lineId: 'mod.t', occupation: 'พนักงานบริษัท',
+      note: 'ลูกค้าตัวอย่าง', radarTargets: 'ชีวิต=3000000', hideAdvice: false },
+    { id: 'C-2', name: 'คุณ วิไล ทดสอบดี', family: 'ทดสอบดี', birthDate: '2530-11-02', hideAdvice: false },                 /* "คุณ " นำหน้า · ปี พ.ศ. · ครอบครัวเดียวกับ C-1 (ไม่มีคำว่าครอบครัว) */
+    { id: 'C-3', name: 'นางสาวตัวอย่าง ใจเย็น', nickname: 'เอ', birthDate: 32999, email: 'a@example.com', hideAdvice: true },   /* วันเกิดเป็นเลขวันที่ของ Excel = 6 พ.ค. 2533 */
+    { id: 'C-4', name: 'ไม่มี กรมธรรม์', family: 'ครอบครัวใหม่', hideAdvice: false },
+    { id: 'C-5', name: '', phone: '000', hideAdvice: false },                                                              /* ไม่มีชื่อ → ข้าม */
+  ];
+  const policies = [], coverages = [];
+  const P = (o, covs) => {
+    policies.push(Object.assign({ company: 'AIA', premiumMode: 'รายปี', status: 'มีผลบังคับ', inSummary: true }, o));
+    (covs || []).forEach((v, i) => coverages.push({ id: 'V-' + (coverages.length + 1), policyId: o.id, customerId: o.customerId, category: v[0], detail: v[1], amount: v[2], unit: v[3] || '', order: i + 1 }));
+  };
+  /* C-1 — P-1 แบบที่มาจากไฟล์ Excel ของสำนักงาน: รหัสสัญญา + ยอด หลายหมวดในแถวเดียว เบี้ยรวมทั้งฉบับ */
+  P({ id: 'P-1', customerId: 'C-1', policyNo: 'T111111111', planName: '20PLNP', startDate: '2018-09-11', premium: 9845, premiumMode: 'ราย 3 เดือน', sortOrder: 2 }, [
+    ['ทุนประกัน', '', 1000000], ['ทุพพลภาพ', '', 1000000], ['มรณ/มะเร็ง', 'CR', 300000], ['เจ็บป่วยระยะสุดท้าย', '', 500000], ['ค่าห้อง', 'UDR-HS', 5000, '/ วัน'],
+    ['AI', 'AI', 1200000], ['AI', 'AIR', 1200000], ['CI/ECIR', 'CR', 1000000], ['HB', 'HB', 2000, '/ วัน'], ['ค่ารักษาเหมาจ่าย', 'UDR-HS', 5000000], ['ค่ารักษาเหมาจ่าย', 'HS-5,000', '']]);
+  P({ id: 'P-2', customerId: 'C-1', policyNo: 'T222222222', planName: 'ประกันชีวิตตลอดชีพ 20 ปี', agentName: 'สมหมาย ตัวแทนดี', startDate: '2001-05-10', endDate: '2061-05-10',
+      term: 'ถึงอายุ 99 ปี', payYears: 20, premium: 24500, sortOrder: 1 }, [['ทุนประกัน', 'เสียชีวิต', 800000]]);                          /* ชำระครบแล้วตั้งแต่ 10 พ.ค. 2564 */
+  P({ id: 'P-3', customerId: 'C-1', policyNo: 'P333333333', planName: 'ประกันอุบัติเหตุส่วนบุคคล', planDetail: 'คุ้มครองอุบัติเหตุ 24 ชม. ทั่วโลก', startDate: '2026-01-15', endDate: '2027-01-15',
+      term: 'ปีต่อปี', premium: 8280, paymentChannel: 'จ่ายเป็นเช็ค' }, [['AI', 'เสียชีวิต สูญเสียอวัยวะ', 2000000], ['ค่ารักษาเหมาจ่าย', 'ค่ารักษาพยาบาล', 100000, '/ ครั้ง'], ['AI', 'กระดูกแตกหัก', 10000]]);
+  P({ id: 'P-4', customerId: 'C-1', company: 'เมืองไทยประกันภัย', policyNo: '08F0000000001', planName: 'ประกันอุบัติเหตุส่วนบุคคล (แบบกลุ่ม)', startDate: '2026-02-19', endDate: '2027-02-19',
+      premium: 871, premiumMode: 'รายเดือน' }, [['AI', 'เสียชีวิต ทุพพลภาพถาวร', 1000000], ['AI', 'ขณะโดยสารเครื่องบิน', 2000000]]);
+  P({ id: 'R-4a', customerId: 'C-1', parentId: 'P-4', company: '', planName: 'Extra value (Rider)', startDate: '2026-09-12', endDate: '2027-09-12', premium: 416, premiumMode: 'รายเดือน' },
+    [['HB', 'เงินชดเชยรายวัน', 1000, '/ วัน'], ['อื่น ๆ', 'การยกเลิกการเดินทาง', 15000], ['ค่ารักษาเหมาจ่าย', 'ค่ารักษาพยาบาล', 25000, '/ ครั้ง']]);
+  P({ id: 'P-5', customerId: 'C-1', company: 'เมืองไทยประกันชีวิต', policyNo: '20000001', planName: 'ประกันชีวิตแบบออมทรัพย์', agentName: 'คุณวันดี ทีมอื่น', startDate: '2020-06-25', endDate: '2035-06-25',
+      term: '15 ปี', premium: 297000, premiumMode: 'ชำระครั้งเดียว' }, [['ทุนประกัน', '', 300000], ['อื่น ๆ', 'เงินคืนเมื่อครบสัญญา', 1980000]]);
+  P({ id: 'P-6', customerId: 'C-1', policyNo: 'T666666666', planName: 'ประกันสุขภาพ', startDate: '2019-03-01', premium: 12000, status: 'ขาดอายุ' },
+    [['ค่ารักษาเหมาจ่าย', '', 500000, '/ ปี'], ['ค่าห้อง', '', 4000, '/ วัน']]);
+  P({ id: 'P-7', customerId: 'C-1', policyNo: 'U777777777', planName: 'ประกันชีวิตควบการลงทุน ยูนิต ลิงค์', premium: 3000, premiumMode: 'รายเดือน', inSummary: false }, [['ทุนประกัน', '', 600000]]);
+  P({ id: 'P-8', customerId: 'C-1', policyNo: 'T888888888', planName: 'เอไอเอ เทอม 10 ปี', startDate: '2024-08-01', premium: 5000, premiumMode: 'ราย 6 เดือน', status: 'หยุดพักชำระเบี้ย' },
+    [['ทุนประกัน', '', 2000000]]);
+  /* C-2 — สถานะที่ไม่อยู่ในรายการ · สัญญาเพิ่มเติมที่สัญญาหลักถูกลบ · สัญญาเพิ่มเติมสิ้นผล / จัดประเภทไม่ได้ / ซ้อนสองชั้น / ซ่อนจากสรุป */
+  P({ id: 'P-9', customerId: 'C-2', policyNo: 'T999999999', planName: 'AIA Health Happy', startDate: '2025-10-01', premium: 20000, status: 'รอพิจารณา' }, [['ค่ารักษาเหมาจ่าย', '', 1000000, '/ ปี']]);
+  P({ id: 'P-10', customerId: 'C-2', parentId: 'P-GONE', policyNo: '', planName: 'AIA CI Plus', startDate: '2023-07-01', premium: 6000 }, [['CI/ECIR', '', 500000]]);
+  P({ id: 'P-11', customerId: 'C-2', policyNo: 'T101010101', planName: 'ประกันชีวิตตลอดชีพ', startDate: '2015-04-01', premium: 30000 }, [['ทุนประกัน', '', 1500000]]);
+  P({ id: 'R-11a', customerId: 'C-2', parentId: 'P-11', company: '', planName: 'HB Extra', premium: 2400, status: 'เวนคืน/ยกเลิก' }, [['HB', '', 1500, '/ วัน']]);
+  P({ id: 'R-11b', customerId: 'C-2', parentId: 'P-11', company: '', planName: 'สัญญาเพิ่มเติมพิเศษ XYZ', premium: 1200 });
+  P({ id: 'R-11c', customerId: 'C-2', parentId: 'R-11b', company: '', planName: 'AI อุบัติเหตุ', premium: 800 });
+  P({ id: 'R-11d', customerId: 'C-2', parentId: 'P-11', company: '', planName: 'H&S Extra', premium: 9000, inSummary: false }, [['ค่ารักษาเหมาจ่าย', 'HSX', 300000, '/ ปี']]);
+  /* C-3 — เบี้ยเป็นข้อความมีจุลภาค · วันเริ่มเป็นเลขวันที่ของ Excel (1 มี.ค. 2565) · ไฟล์แนบ · ไม่มีชื่อแบบ/เบี้ย/วันที่อ่านไม่ได้ · ชื่อสุขภาพแต่มีทุนประกัน */
+  P({ id: 'P-12', customerId: 'C-3', policyNo: 'T121212121', planName: 'AIA Annuity Fix', startDate: 44621, premium: '60,000', note: 'ลูกค้าขอใบเสร็จทุกปี',
+      files: JSON.stringify([{ id: '1AbCdEfGhIjKlMnOpQrStUv', name: 'กรมธรรม์.pdf' }]) }, [['ทุนประกัน', '', 100000]]);
+  P({ id: 'P-13', customerId: 'C-3', policyNo: 'X131313', planName: '', startDate: 'ไม่ทราบ', premium: '' });
+  P({ id: 'P-14', customerId: 'C-3', policyNo: 'T141414141', planName: 'ประกันสุขภาพพร้อมทุนชีวิต', startDate: '2024-01-05', premium: 15000 }, [['ทุนประกัน', '', 200000], ['ค่ารักษาเหมาจ่าย', 'HSG', 400000, '/ ปี']]);
+  /* กรมธรรม์ที่ลูกค้าเจ้าของถูกลบไปแล้ว → ข้าม */
+  P({ id: 'P-99', customerId: 'C-GONE', policyNo: 'Z999', planName: 'ไม่มีเจ้าของ', premium: 1 });
+  return { customers: customers, policies: policies, coverages: coverages };
+}
+/* ข้อมูลจำลอง → ชีต (แถวแรก = หัวคอลัมน์) · opts.reverse = สลับลำดับคอลัมน์ · opts.drop = หัวคอลัมน์ที่ตัดออก · opts.only = เฉพาะบางชีต */
+function oiSheets(fx, opts) {
+  opts = opts || {};
+  const out = ['customers', 'policies', 'coverages'].filter(k => !opts.only || opts.only.indexOf(k) >= 0).map(k => {
+    const def = OI_LABELS[k];
+    let cols = def.cols.filter(c => (opts.drop || []).indexOf(c[1]) < 0);
+    if (opts.reverse) cols = cols.slice().reverse();
+    return { name: def.sheet, rows: [cols.map(c => c[1])].concat(fx[k].map(r => cols.map(c => r[c[0]]))) };
+  });
+  return out.concat([{ name: 'ตั้งค่า', rows: [['หัวข้อ', 'ค่า'], ['ชื่อตัวแทน', 'สมหมาย ตัวแทนดี']] }, { name: '_ระบบ', rows: [['KEY', 'VALUE']] }]);
+}
+const OI_CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function oiCrc32(u8) { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = OI_CRC[(c ^ u8[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+async function oiDeflate(u8) { return new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()); }
+/* ไฟล์ ZIP จากรายการ { name, text } → ArrayBuffer · opts.deflate = บีบอัด · opts.descriptor = ขนาด/CRC อยู่ท้ายข้อมูล (หัวไฟล์ย่อยเป็น 0 แบบตัวเขียนสตรีม) */
+async function oiZip(files, opts) {
+  opts = opts || {};
+  const enc = new TextEncoder(), parts = [], central = [];
+  let offset = 0;
+  for (const f of files) {
+    const name = enc.encode(f.name), raw = enc.encode(f.text);
+    const data = opts.deflate ? await oiDeflate(raw) : raw;
+    const crc = oiCrc32(raw), flags = 0x0800 | (opts.descriptor ? 8 : 0), method = opts.deflate ? 8 : 0;
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, flags, true); lh.setUint16(8, method, true);
+    lh.setUint32(14, opts.descriptor ? 0 : crc, true); lh.setUint32(18, opts.descriptor ? 0 : data.length, true); lh.setUint32(22, opts.descriptor ? 0 : raw.length, true);
+    lh.setUint16(26, name.length, true);
+    parts.push(new Uint8Array(lh.buffer), name, data);
+    let size = 30 + name.length + data.length;
+    if (opts.descriptor) {
+      const dd = new DataView(new ArrayBuffer(16));
+      dd.setUint32(0, 0x08074b50, true); dd.setUint32(4, crc, true); dd.setUint32(8, data.length, true); dd.setUint32(12, raw.length, true);
+      parts.push(new Uint8Array(dd.buffer)); size += 16;
+    }
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, flags, true); ch.setUint16(10, method, true);
+    ch.setUint32(16, crc, true); ch.setUint32(20, data.length, true); ch.setUint32(24, raw.length, true); ch.setUint16(28, name.length, true); ch.setUint32(42, offset, true);
+    central.push(new Uint8Array(ch.buffer), name);
+    offset += size;
+  }
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+  end.setUint32(12, central.reduce((s, p) => s + p.length, 0), true); end.setUint32(16, offset, true);
+  return await new Blob(parts.concat(central, [new Uint8Array(end.buffer)])).arrayBuffer();
+}
+/* ชีต [{ name, rows | xml }] → ไฟล์ .xlsx · ช่อง: ข้อความ / ตัวเลข / true-false (ช่องว่างไม่เขียน)
+   opts.inline = ข้อความฝังในช่อง (ไม่ใช้ตารางข้อความร่วม) · opts.absTargets = ที่อยู่ชีตแบบเต็ม (/xl/…) · opts.sharedXml = ตารางข้อความร่วมที่กำหนดเอง · + ตัวเลือกของ oiZip */
+async function oiXlsx(sheets, opts) {
+  opts = opts || {};
+  const x = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const col = i => { let s = ''; for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s; return s; };
+  const shared = [], at = new Map();
+  const sst = v => { if (!at.has(v)) { at.set(v, shared.length); shared.push(v); } return at.get(v); };
+  const NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"', HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+  const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', PKG = 'http://schemas.openxmlformats.org/package/2006/';
+  const sheetXml = rows => HEAD + '<worksheet ' + NS + '><sheetData>' + rows.map((r, ri) => '<row r="' + (ri + 1) + '">' + r.map((v, ci) => {
+    if (v === undefined || v === null || v === '') return '';
+    const ref = ' r="' + col(ci) + (ri + 1) + '"';
+    if (typeof v === 'number') return '<c' + ref + '><v>' + v + '</v></c>';
+    if (typeof v === 'boolean') return '<c' + ref + ' t="b"><v>' + (v ? 1 : 0) + '</v></c>';
+    return opts.inline ? '<c' + ref + ' t="inlineStr"><is><t xml:space="preserve">' + x(v) + '</t></is></c>' : '<c' + ref + ' t="s"><v>' + sst(String(v)) + '</v></c>';
+  }).join('') + '</row>').join('') + '</sheetData></worksheet>';
+  const files = sheets.map((s, i) => ({ name: 'xl/worksheets/sheet' + (i + 1) + '.xml', text: s.xml || sheetXml(s.rows) }));
+  files.unshift(
+    { name: '[Content_Types].xml', text: HEAD + '<Types xmlns="' + PKG + 'content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/></Types>' },
+    { name: '_rels/.rels', text: HEAD + '<Relationships xmlns="' + PKG + 'relationships"><Relationship Id="rId1" Type="' + REL + '/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
+    { name: 'xl/workbook.xml', text: HEAD + '<workbook ' + NS + ' xmlns:r="' + REL + '"><sheets>' +
+        sheets.map((s, i) => '<sheet name="' + x(s.name) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>').join('') + '</sheets></workbook>' },
+    { name: 'xl/_rels/workbook.xml.rels', text: HEAD + '<Relationships xmlns="' + PKG + 'relationships">' +
+        sheets.map((s, i) => '<Relationship Id="rId' + (i + 1) + '" Type="' + REL + '/worksheet" Target="' + (opts.absTargets ? '/xl/' : '') + 'worksheets/sheet' + (i + 1) + '.xml"/>').join('') + '</Relationships>' });
+  files.push({ name: 'xl/sharedStrings.xml', text: opts.sharedXml || (HEAD + '<sst ' + NS + '>' + shared.map(v => '<si><t xml:space="preserve">' + x(v) + '</t></si>').join('') + '</sst>') });
+  return oiZip(files, opts);
+}
+/* ตารางสรุปของแอปเดิมต่อลูกค้า 1 คน — เขียนตาม summaryPart_ / isActive_ / toNumber_ ของแอปเดิม (Summary.gs · Code.gs) จากข้อมูลจำลองโดยตรง
+   ไม่ผ่านโค้ดของ office-import.js · showAll = นับทุกแถว (เท่ากับนำเข้ากรมธรรม์ที่ตั้ง “ไม่แสดงในสรุป” ด้วย)
+   คืน cov = ยอดรวม 9 คอลัมน์ตามลำดับ ทุนประกัน · ทุพพลภาพ · มรณ/มะเร็ง · เจ็บป่วยระยะสุดท้าย · ค่าห้อง · AI · CI/ECIR · HB · ค่ารักษาเหมาจ่าย */
+function oiOldTable(fx, customerId, showAll) {
+  const num = v => { if (typeof v === 'number') return isFinite(v) ? v : null; const s = String(v == null ? '' : v).replace(/[,\s]/g, '').replace(/บาท$/, ''); return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : null; };
+  const CATS = ['ทุนประกัน', 'ทุพพลภาพ', 'มรณ/มะเร็ง', 'เจ็บป่วยระยะสุดท้าย', 'ค่าห้อง', 'AI', 'CI/ECIR', 'HB', 'ค่ารักษาเหมาจ่าย'];
+  const MODES = { 'รายปี': [1, 12], 'ราย 6 เดือน': [2, 6], 'ราย 3 เดือน': [4, 3], 'รายเดือน': [12, 1], 'ชำระครั้งเดียว': [0, 0] };
+  const active = p => !p.status || p.status === 'มีผลบังคับ' || p.status === 'หยุดพักชำระเบี้ย';
+  const cov = {};
+  let annual = 0, inst = 0;
+  fx.policies.filter(p => p.customerId === customerId && (showAll || p.inSummary)).forEach(p => {
+    const on = active(p);
+    fx.coverages.filter(v => v.policyId === p.id).forEach(v => {
+      const a = num(v.amount), cat = CATS.indexOf(v.category) >= 0 ? v.category : 'อื่น ๆ';
+      if (on && a !== null) cov[cat] = (cov[cat] || 0) + a;
+    });
+    const prem = num(p.premium), m = MODES[p.premiumMode] || MODES['รายปี'];
+    if (on && prem !== null && prem > 0) { annual += prem * m[0]; if (m[1] && m[1] !== 12) inst += prem; }
+  });
+  return { cov: CATS.map(c => cov[c] || 0).join('|'), other: cov['อื่น ๆ'] || 0, annual: annual, inst: inst };
+}
+/* ตารางสรุปของ Money Match (สูตรกลาง CALC.policySummary) ของลูกค้าที่นำเข้าแล้ว — รูปเดียวกับ oiOldTable */
+function oiNewTable(client, day) {
+  const m = window.CALC.policySummary(client.policies, client, { today: day, families: [] });
+  const live = m.rows.filter(r => !r.inactive);
+  const sum = k => live.reduce((s, r) => s + r.cov[k].reduce((a, e) => a + e.amount, 0), 0);
+  return { m: m, cov: ['life', 'tpd', 'death', 'term', 'room', 'ai', 'ci', 'hb', 'med'].map(sum).join('|'), other: sum('other'),
+           annual: m.total.premYear, inst: m.total.premInst.reduce((s, g) => s + g.amount, 0) };
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -1455,6 +1627,324 @@ async function runAll() {
         const us = readUsers(), u = currentUser(us);
         if (u && u.data && Array.isArray(u.data.activities)) {
           u.data.activities = u.data.activities.filter(a => !(a && a.title === 'เพิ่มกรมธรรม์ เอไอเอ 20 เพย์ ไลฟ์ (ไม่มีเงินปันผล) (ทดสอบ)'));
+          writeUsers(us);
+        }
+      }
+    });
+
+    /* นำเข้าจากแอปสรุปกรมธรรม์ของสำนักงาน (office-import.js) — ปุ่มในหน้ารายชื่อลูกค้า
+       ไฟล์ .xlsx ที่ดาวน์โหลดจาก Google Sheet ของแอปเดิม → ลูกค้า/กรมธรรม์ของ Money Match · เพิ่มอย่างเดียว ไม่แก้ทับ · นำเข้าซ้ำไม่เกิดรายการซ้ำ
+       ตัวเลขที่คาดมาจาก 2 ทางที่ต้องตรงกัน: (1) คำนวณมือจากข้อมูลจำลองใน oiFixture (2) สูตรตารางของแอปเดิมที่เขียนแยกไว้ใน oiOldTable
+       ข้อแตกต่างที่ตั้งใจ: เบี้ยสัญญาหลักของฉบับที่ชำระครบแล้วไม่นับ (calc.js หมวด 4a) · หมวด “อื่น ๆ” และยอดที่เป็นข้อความอยู่ในหมายเหตุของกรมธรรม์
+       วันที่อ้างอิงของตาราง = 17 ธ.ค. 2569 (ส่งเข้าไปเอง — ค่าที่คาดไม่เลื่อนตามวันที่รัน) */
+    await group('นำเข้าจากแอปสรุปกรมธรรม์', async () => {
+      const T = 'นำเข้าจากแอปสรุปกรมธรรม์';
+      const OI = window.OfficeImport, C = window.CALC, DAY = '2026-12-17';
+      check(T, 'โหลด office-import.js และ calc.js แล้ว', !!(OI && OI._test && C && C.riderFromCategory), true);
+      const t = OI._test, fx = oiFixture();
+      const J = v => JSON.stringify(v), copy = v => JSON.parse(JSON.stringify(v));
+
+      /* ── กติกากลางที่ใช้ร่วมกับ “เพิ่มจากรูป” และตัวช่วยอ่านค่า ── */
+      check(T, 'สูตรกลาง: เดาประเภทจากชื่อแบบ (20PLNP เดาไม่ได้ · ตลอดชีพ · PA · บำนาญ · ทุนชีวิต)',
+        ['20PLNP', 'ประกันชีวิตตลอดชีพ 20 ปี', 'ประกันอุบัติเหตุส่วนบุคคล', 'AIA Annuity Fix', 'เอไอเอ เทอม 10 ปี'].map(n => C.guessPolicyType(n)).join('|'), '|ตลอดชีพ|PA|บำนาญ|ทุนชีวิต');
+      check(T, 'สูตรกลาง: หมวดของตาราง → ช่องของสัญญาเพิ่มเติม (เหมาจ่าย · มรณ/มะเร็ง) · ทุนประกันและยอด 0 ไม่ใช่สัญญาเพิ่มเติม',
+        [C.riderFromCategory('ค่ารักษาเหมาจ่าย', 500000), C.riderFromCategory('มรณ/มะเร็ง', 300000), C.riderFromCategory('ทุนประกัน', 1), C.riderFromCategory('HB', 0)].map(J).join(' '),
+        '{"type":"medical","treatmentType":"เหมาจ่าย","perYear":500000,"perVisit":500000} {"type":"critical","ciDeath":300000} null null');
+      check(T, 'สูตรกลาง: ทุนหลักตามประเภท — สุขภาพ / โรคร้ายแรง / PA ที่กรอกในฟอร์มปัจจุบันอ่านจากช่องเงินเอาประกัน · กรมธรรม์รุ่นเก่าอ่านช่องเดิมก่อน',
+        [C.primaryCoverage({ type: 'สุขภาพ', lifeCoverage: 500000 }), C.primaryCoverage({ type: 'สุขภาพ', coverage: 300000, lifeCoverage: 500000 }), C.primaryCoverage({ type: 'โรคร้ายแรง', lifeCoverage: 700000 }),
+         C.primaryCoverage({ type: 'โรคร้ายแรง', riderCriticalCov: 900000, lifeCoverage: 700000 }), C.primaryCoverage({ type: 'PA', lifeCoverage: 1000000 }), C.primaryCoverage({ type: 'ตลอดชีพ', lifeCoverage: '2000000', coverage: 5 }),
+         C.primaryCoverage(null)].join('|'), '500000|300000|700000|900000|1000000|2000000|0');
+      check(T, 'วันที่: ค.ศ. · พ.ศ. · เลขวันที่ของ Excel (รวมช่องที่พิมพ์ปี พ.ศ. แล้วถูกแปลงเป็นวันที่) · 11/9/61 · “4 ธ.ค. 2562” · วันที่ที่ไม่มีจริง ข้อความ และตัวเลขที่ไม่ใช่วันที่ = ว่าง',
+        ['1988-03-12', '2530-11-02', 32999, 230410, '11/9/61', '4 ธ.ค. 2562', '4  ธ.ค  2562', '2026-02-30', 'ไม่ทราบ', 12, 400000].map(v => t.toIso(v)).join('|'),
+        '1988-03-12|1987-11-02|1990-05-06|1987-11-02|2018-09-11|2019-12-04|2019-12-04||||');
+      check(T, 'ชื่อ: ตัด “คุณ ” · คำนำหน้าอื่นติดกับชื่อ · ชื่อจริงที่ขึ้นต้นด้วยคุณไม่ถูกตัด · ชื่อเดียว',
+        ['คุณ วิไล ทดสอบดี', 'นางสาวตัวอย่าง ใจเย็น', 'นาย สมชาย ใจดี', 'คุณากร เก่งมาก', 'มาดอนน่า'].map(n => { const s = t.splitName(n); return s.firstName + ' ' + s.lastName; }).join('|'),
+        'วิไล ทดสอบดี|นางสาวตัวอย่าง ใจเย็น|นายสมชาย ใจดี|คุณากร เก่งมาก|มาดอนน่า ');
+      check(T, 'จับคู่: ชื่อไม่สนคำนำหน้า/ช่องว่าง (คนละนามสกุลไม่ตรง) · ครอบครัว “ครอบครัว ทดสอบดี” = “ทดสอบดี” · เลขกรมธรรม์ไม่สนขีดและช่องว่าง',
+        [t.nameKey('คุณ วิไล  ทดสอบดี') === t.nameKey('วิไล ทดสอบดี'), t.nameKey('นางสาวตัวอย่าง ใจเย็น') === t.nameKey('ตัวอย่าง ใจเย็น'), t.nameKey('วิไล ทดสอบดี') === t.nameKey('วิไล ทดสอบ'),
+         t.familyKey('ครอบครัว ทดสอบดี') === t.familyKey('ทดสอบดี'), t.normNo('T-111 111 111') === t.normNo('t111111111')].join('|'), 'true|true|false|true|true');
+
+      /* ── อ่านไฟล์ .xlsx ── */
+      const SH = oiSheets(fx);
+      const bookA = await OI.readXlsx(await oiXlsx(SH));
+      check(T, 'อ่าน .xlsx: ชีตครบ 5 ชีต ชื่อไทยถูกต้อง · จำนวนแถว ลูกค้า 1+5 · กรมธรรม์ 1+20 · ความคุ้มครอง 1+34',
+        bookA.sheets.map(s => s.name).join('|') + ' / ' + bookA.sheets.slice(0, 3).map(s => s.rows.length).join('|'), 'ลูกค้า|กรมธรรม์|ความคุ้มครอง|ตั้งค่า|_ระบบ / 6|21|35');
+      const srcA = OI.parseBook(bookA);
+      check(T, 'แยกตาราง: ลูกค้า 5 · กรมธรรม์ 20 · ความคุ้มครอง 34 แถว · หัวคอลัมน์ครบ · วันที่อ่านไม่ได้ 1 ช่อง',
+        [srcA.customers.length, srcA.policies.length, srcA.coverages.length, Object.keys(srcA.missing).length, srcA.badDates].join('|'), '5|20|34|0|1');
+      const pA = id => srcA.policies.find(p => p.id === id) || {}, cA = id => srcA.customers.find(c => c.id === id) || {};
+      check(T, 'แยกตาราง: ชนิดข้อมูล — เบี้ย “60,000” (ข้อความ) → 60000 · เลขวันที่ 44621 → 1 มี.ค. 2565 · พ.ศ. 2530 → 1987 · เลขวันที่ 32999 → 6 พ.ค. 2533 · TRUE/FALSE · ช่องว่าง',
+        [pA('P-12').premium, pA('P-12').startDate, cA('C-2').birthDate, cA('C-3').birthDate, pA('P-1').inSummary, pA('P-7').inSummary, cA('C-3').hideAdvice, pA('P-13').premium === '', pA('P-13').startDate === ''].join('|'),
+        '60000|2022-03-01|1987-11-02|1990-05-06|true|false|true|true|true');
+      const same = async (sheets, opts) => J(OI.parseBook(await OI.readXlsx(await oiXlsx(sheets, opts)))) === J(srcA);
+      check(T, 'อ่าน .xlsx ได้ผลเท่ากันทุกรูปแบบไฟล์: ข้อความฝังในช่อง + บีบอัด · ขนาดอยู่ท้ายข้อมูล + ที่อยู่ชีตแบบเต็ม · สลับลำดับคอลัมน์ (อ่านตามชื่อหัวคอลัมน์)',
+        [await same(SH, { inline: true, deflate: true }), await same(SH, { deflate: true, descriptor: true, absTargets: true }), await same(oiSheets(fx, { reverse: true }))].join('|'), 'true|true|true');
+      const XNS = '<?xml version="1.0" encoding="UTF-8"?>', MAIN = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
+      const odd = await OI.readXlsx(await oiXlsx([{ name: 'พิเศษ', xml: XNS + '<worksheet ' + MAIN + '><sheetData>' +
+        '<row r="1"><c t="s"><v>0</v></c><c t="str"><v>สูตร</v></c><c t="b"><v>1</v></c></row>' +
+        '<row r="3"><c r="B3"><v>12.5</v></c><c r="C3" t="d"><v>2026-01-15T00:00:00Z</v></c><c r="D3" t="e"><v>#N/A</v></c><c r="AB3"><v>7</v></c></row></sheetData></worksheet>' }],
+        { sharedXml: XNS + '<sst ' + MAIN + '><si><r><t>หนา</t></r><r><t xml:space="preserve"> บาง</t></r><rPh><t>คำอ่าน</t></rPh></si></sst>' }));
+      check(T, 'อ่าน .xlsx: ข้อความหลายรูปแบบในช่องเดียว (ไม่เอาคำอ่าน) · ผลสูตร · true/false · ช่องไม่มีตำแหน่ง · แถวที่ถูกข้าม · ช่อง error = ว่าง · คอลัมน์ AB = ช่องที่ 28',
+        J(odd.sheets[0].rows.map(r => [r[0], r[1], r[2], r[3], r[27]])), '[["หนา บาง","สูตร",true,null,null],[null,null,null,null,null],[null,12.5,"2026-01-15T00:00:00Z",null,7]]');
+      const fail = async fn => { try { await fn(); return 'ไม่ฟ้อง'; } catch (e) { return String((e && e.message) || e); } };
+      const e1 = await fail(() => OI.readXlsx(new TextEncoder().encode('ไม่ใช่ไฟล์ excel '.repeat(20)).buffer));
+      const e2 = await fail(async () => OI.parseBook(await OI.readXlsx(await oiXlsx([{ name: 'Sheet1', rows: [['a', 'b'], [1, 2]] }]))));
+      const e3 = await fail(async () => OI.parseBook(await OI.readXlsx(await oiXlsx(oiSheets(fx, { drop: ['รหัสลูกค้า'] })))));
+      check(T, 'ไฟล์ผิด: ไม่ใช่ .xlsx · ไม่มีชีตของแอปเดิม (บอกชื่อชีตที่มี) · ชีตไม่มีคอลัมน์รหัส → แจ้งเป็นข้อความ ไม่พัง',
+        [/^เปิดไฟล์นี้ไม่ได้/.test(e1), /^ไม่พบชีต “ลูกค้า” และ “กรมธรรม์”.*“Sheet1”/.test(e2), /ไม่มีคอลัมน์ “รหัสลูกค้า”/.test(e3)].join('|'), 'true|true|true');
+      const srcOld = OI.parseBook(await OI.readXlsx(await oiXlsx(oiSheets(fx, { only: ['customers', 'policies'], drop: ['แสดงในสรุป', 'ระดับแนะนำของกราฟ', 'ซ่อนคำแนะนำ', 'ชำระเบี้ย (ปี)'] }))));
+      const convOld = OI.convert(srcOld);
+      check(T, 'ฐานข้อมูลที่ไม่มีชีตความคุ้มครองและบางคอลัมน์: ยังนำเข้าได้ — บอกคอลัมน์ที่ไม่มี · ไม่ถือว่ากรมธรรม์ถูกซ่อน',
+        [srcOld.coverages.length, srcOld.missing.policies.join(','), convOld.stats.policies, convOld.stats.hidden, convOld.stats.radar].join('|'), '0|ชำระเบี้ย (ปี),แสดงในสรุป|14|0|0');
+
+      /* ── แปลงเป็นลูกค้า / กรมธรรม์ของ Money Match ── */
+      const conv = OI.convert(srcA), S = conv.stats;
+      check(T, 'แปลง: ลูกค้า 5 แถว → 4 คน (ไม่มีชื่อ 1) · กรมธรรม์หลัก 14 ฉบับ · สัญญาเพิ่มเติมที่เพิ่มแยก 5 · ไม่มีเจ้าของ 1',
+        [S.customers, conv.people.length, S.noName, S.policies, S.riderRows, S.orphans].join('|'), '5|4|1|14|5|1');
+      check(T, 'แปลง: ข้อสังเกตที่แจ้งผู้ใช้ — ประเภทตั้งไว้ก่อน 3 · เบี้ยรวมทั้งฉบับ 5 · ซ่อนจากสรุป 1 · ไม่มีเบี้ย 1 · ข้อความ 1 · อื่น ๆ 2 · สัญญาเพิ่มเติม: สิ้นผล 1 จัดประเภทไม่ได้ 1 ซ่อน 1 · สถานะนอกรายการ 1 · ไฟล์แนบ 1 · กราฟเฉพาะราย 2 · วันที่ 1',
+        [S.typeDefault, S.premiumUnsplit, S.hidden, S.noPremium, S.textItems, S.otherItems, S.riderInactive, S.riderUnknown, S.riderHidden, S.statusUnknown, S.files, S.radar, S.badDates].join('|'), '3|5|1|1|1|2|1|1|1|1|1|2|1');
+      check(T, 'แปลง: ข้อสังเกตในหน้าต่างตรวจครบ 14 บรรทัด', t.noticeLines(S).length, 14);
+      const person = id => conv.people.find(p => p.srcId === id) || { policies: [] };
+      const pol = id => { let hit = {}; conv.people.forEach(pp => pp.policies.forEach(x => { if (x.policy.srcId === id) hit = x.policy; })); return hit; };
+      /* สัญญาเพิ่มเติมเป็นข้อความ: ชนิด ชื่อ [แผน] [ค่าห้อง] [ต่อปี] [ต่อครั้ง] [ชดเชยรายวัน] [มรณ] [CI] [อุบัติเหตุ] [ทุพพลภาพ] [เบี้ยต่อปี] */
+      const rd = p => (p.riders || []).map(r => [r.type, r.name, r.treatmentType, r.roomMeal, r.perYear, r.perVisit, r.dailyComp, r.ciDeath, r.ciSevere, r.deathByAccident, r.disabilityAmt,
+        r.premium === '' ? undefined : r.premium].filter(v => v !== undefined).join(' ')).join(' | ');
+      check(T, 'ลูกค้า: ชื่อ/นามสกุล · วันเกิด · ครอบครัว · ชื่อเล่น · โทร · อีเมล · อาชีพ',
+        conv.people.map(p => [p.firstName, p.lastName, p.dob, p.family, p.nickname, p.phone, p.email, p.job].join(',')).join(' | '),
+        'สมมติ,ทดสอบดี,1988-03-12,ครอบครัวทดสอบดี,มด,081-111-2222,,พนักงานบริษัท | วิไล,ทดสอบดี,1987-11-02,ทดสอบดี,,,, | นางสาวตัวอย่าง,ใจเย็น,1990-05-06,,เอ,,a@example.com, | ไม่มี,กรมธรรม์,,ครอบครัวใหม่,,,,');
+      check(T, 'ลำดับกรมธรรม์ของ C-1 ตามแอปเดิม: ลำดับที่กำหนด → มีผลบังคับก่อน → บริษัท (อังกฤษก่อนไทย) → วันเริ่ม · ไม่มีผลบังคับอยู่ท้าย',
+        person('C-1').policies.map(x => x.policy.number).join('|'), 'T222222222|T111111111|T888888888|P333333333|U777777777|20000001|08F0000000001|T666666666');
+      const p1 = pol('P-1');
+      check(T, 'P-1 (แถวจากไฟล์ Excel ของสำนักงาน): เบี้ย 9,845 × 4 งวด = 39,380 ต่อปี · ทุน · ทุพพลภาพ · เจ็บป่วยระยะสุดท้าย เข้าช่องของสัญญาหลัก · ประเภทตั้งไว้ก่อน',
+        [p1.type, p1.premium, p1.payMode, p1.lifeCoverage, p1.disabilityAmount, p1.terminalAmount, p1.number, p1.company, p1.start, p1.end, p1.status].join('|'), 'ตลอดชีพ|39380|ราย 3 เดือน|1000000|1000000|500000|T111111111|AIA|2018-09-11||มีผลบังคับ');
+      check(T, 'P-1: รายการรหัสเดียวกันรวมเป็นสัญญาเพิ่มเติมตัวเดียว (CR = มรณ/มะเร็ง + CI · UDR-HS = ค่าห้อง + เหมาจ่าย) · AI กับ AIR แยกกัน', rd(p1),
+        'critical CR 300000 1000000 | medical UDR-HS เหมาจ่าย 5000 5000000 5000000 | accident AI 1200000 | accident AIR 1200000 | income HB 2000');
+      check(T, 'P-1: หมายเหตุจดที่มา · ประเภทที่ต้องตรวจ · รายการที่เป็นข้อความ (HS-5,000) · เบี้ยรวมทั้งฉบับ',
+        [/^นำเข้าจากแอปสรุปกรมธรรม์ เมื่อ \d/.test(p1.note), /ประเภทตั้งเป็น “ตลอดชีพ” ไว้ก่อน/.test(p1.note), /ค่ารักษาเหมาจ่าย: HS-5,000/.test(p1.note), /เบี้ยรวมทั้งฉบับ/.test(p1.note)].join('|'), 'true|true|true|true');
+      const p2 = pol('P-2');
+      check(T, 'P-2: ประเภทจากชื่อแบบ · ระยะชำระ 20 ปี · “ถึงอายุ 99 ปี” → คุ้มครองถึงอายุ 99 · ตัวแทน · วันสิ้นสุด → วันครบสัญญา · รายละเอียดทุนอยู่ในหมายเหตุ',
+        [p2.type, p2.premium, p2.payMode, p2.lifeCoverage, p2.payYearsMain, p2.covUpToAge, p2.agent, p2.end, /ทุนประกัน: เสียชีวิต 800,000/.test(p2.note), /ระยะเวลา: ถึงอายุ 99 ปี/.test(p2.note)].join('|'),
+        'ตลอดชีพ|24500|รายปี|800000|20|99|สมหมาย ตัวแทนดี|2061-05-10|true|true');
+      const p3 = pol('P-3');
+      check(T, 'P-3 (PA): รายการ AI แรก = ทุนหลัก 2,000,000 · AI ที่เหลือและค่ารักษาต่อครั้งเป็นสัญญาเพิ่มเติม',
+        [p3.type, p3.lifeCoverage, p3.pa && p3.pa.accidentLifeCoverage, p3.premium, rd(p3)].join('|'), 'PA|2000000|2000000|8280|medical ค่ารักษาพยาบาล ตามตาราง 100000 | accident กระดูกแตกหัก 10000');
+      const p4 = pol('P-4');
+      check(T, 'P-4 (รายเดือน + สัญญาเพิ่มเติมที่เพิ่มแยก): 871 × 12 = 10,452 · สัญญาเพิ่มเติมได้เบี้ยของมัน 416 × 12 = 4,992',
+        [p4.type, p4.premium, p4.payMode, p4.lifeCoverage, rd(p4)].join('|'),
+        'PA|10452|รายเดือน|1000000|accident ขณะโดยสารเครื่องบิน 2000000 | income Extra value (Rider) (เงินชดเชยรายวัน) 1000 4992 | medical Extra value (Rider) (ค่ารักษาพยาบาล) ตามตาราง 25000');
+      const p5 = pol('P-5');
+      check(T, 'P-5 (ชำระครั้งเดียว): เก็บยอด 297,000 และไม่นับเป็นเบี้ยต่อปี · หมวด “อื่น ๆ” จดในหมายเหตุ',
+        [p5.type, p5.premium, p5.payMode, p5.lifeCoverage, p5.agent, C.premiumYear(p5, DAY), /อื่น ๆ: เงินคืนเมื่อครบสัญญา 1,980,000/.test(p5.note), /ระยะเวลา: 15 ปี/.test(p5.note)].join('|'), 'สะสมทรัพย์|297000|ชำระครั้งเดียว|300000|คุณวันดี ทีมอื่น|0|true|true');
+      const p6 = pol('P-6'), p9 = pol('P-9');
+      check(T, 'P-6 / P-9 (ประเภทสุขภาพ: ไม่มีทุนประกัน มียอดค่ารักษา): ยอดค่ารักษาเป็นทุนหลัก · “ขาดอายุ” และสถานะนอกรายการ “รอพิจารณา” = ไม่มีผลบังคับเหมือนแอปเดิม',
+        [p6.type, p6.status, p6.lifeCoverage, rd(p6), p9.type, p9.status, p9.lifeCoverage, C.policyActive(p6), C.policyActive(p9), /สถานะในแอปเดิม “รอพิจารณา”/.test(p9.note)].join('|'),
+        'สุขภาพ|ขาดอายุ|500000|medical ค่าห้อง ตามตาราง 4000|สุขภาพ|รอพิจารณา|1000000|false|false|true');
+      const p10 = pol('P-10');
+      check(T, 'P-10 (สัญญาเพิ่มเติมที่สัญญาหลักถูกลบ): เป็นกรมธรรม์หลักเองแบบแอปเดิม · ประเภทโรคร้ายแรง ทุน 500,000',
+        [p10.type, p10.lifeCoverage, p10.premium, p10.number, (p10.riders || []).length].join('|'), 'โรคร้ายแรง|500000|6000||0');
+      const p11 = pol('P-11');
+      check(T, 'P-11: สัญญาเพิ่มเติมที่จัดประเภทไม่ได้ → เบี้ย 1,200 รวมในสัญญาหลัก (31,200) · ซ้อนสองชั้น → เป็นของกรมธรรม์หลัก · สิ้นผลแล้ว → ไม่นำเข้า',
+        [p11.premium, p11.lifeCoverage, rd(p11)].join('|'), '31200|1500000|accident AI อุบัติเหตุ 800 | medical H&S Extra (HSX) เหมาจ่าย 300000 300000 9000');
+      check(T, 'P-11: หมายเหตุจดสัญญาเพิ่มเติมที่ไม่ได้นำเข้า / จัดประเภทไม่ได้ / ซ่อนจากสรุป',
+        [/สัญญาเพิ่มเติม HB Extra สถานะ “เวนคืน\/ยกเลิก” — ไม่ได้นำเข้า \(เบี้ย 2,400\/ปี\)/.test(p11.note), /สัญญาเพิ่มเติมพิเศษ XYZ: จัดประเภทไม่ได้ — เบี้ย 1,200\/ปี รวมไว้ในเบี้ยสัญญาหลัก/.test(p11.note),
+         /H&S Extra: แอปเดิมตั้งไว้ “ไม่แสดงในสรุป”/.test(p11.note)].join('|'), 'true|true|true');
+      const p12 = pol('P-12'), p13 = pol('P-13'), p14 = pol('P-14');
+      check(T, 'P-12: บำนาญ · เบี้ย 60,000 · วันเริ่มจากเลขวันที่ · หมายเหตุเดิม และลิงก์ไฟล์แนบใน Google Drive ของแอปเดิม',
+        [p12.type, p12.premium, p12.start, /หมายเหตุ: ลูกค้าขอใบเสร็จทุกปี/.test(p12.note), /ไฟล์แนบในแอปเดิม: กรมธรรม์\.pdf — https:\/\/drive\.google\.com\/file\/d\/1AbCdEfGhIjKlMnOpQrStUv\/view/.test(p12.note)].join('|'),
+        'บำนาญ|60000|2022-03-01|true|true');
+      check(T, 'P-13 (ไม่มีชื่อแบบ/เบี้ย · วันเริ่มอ่านไม่ได้): ยังนำเข้า ชื่อ “ไม่ระบุแบบประกัน” เบี้ย 0 · P-14 (ชื่อสุขภาพแต่มีทุนประกัน): คงเป็นตลอดชีพ ให้ตัวเลขอยู่คอลัมน์เดิม',
+        [p13.name, p13.premium, p13.start, p13.type, p14.type, p14.lifeCoverage, rd(p14)].join('|'), 'ไม่ระบุแบบประกัน|0||ตลอดชีพ|ตลอดชีพ|200000|medical HSG เหมาจ่าย 400000 400000');
+      const allPol = [];
+      conv.people.forEach(pp => pp.policies.forEach(x => allPol.push(x.policy)));
+      check(T, 'กรมธรรม์ที่แปลงทุกฉบับมีรหัสของตัวเองไม่ซ้ำกัน และจำรหัสของแอปเดิมไว้ (กันรายการซ้ำตอนนำเข้าอีกครั้ง) · สัญญาเพิ่มเติมไม่มีช่องชั่วคราวติดมา',
+        [new Set(allPol.map(p => p.id)).size, allPol.filter(p => p.srcId && p.addedAt).length, allPol.filter(p => (p.riders || []).some(r => '_key' in r || '_row' in r || !r.id)).length].join('|'), '14|14|0');
+
+      /* ── นำเข้าลงข้อมูลว่าง แล้วเทียบตารางสรุปของ Money Match กับตารางของแอปเดิม ── */
+      const fresh = { id: 'u-test', data: { clients: [], families: [], activities: [] } };
+      const res0 = OI.apply(OI.plan(conv, fresh.data), fresh);
+      const cl = id => fresh.data.clients.find(c => c.srcId === id) || { policies: [] };
+      check(T, 'นำเข้าลงข้อมูลว่าง: ลูกค้า 4 คน · กรมธรรม์ 14 ฉบับ · ครอบครัว 2 (C-1 กับ C-2 อยู่ครอบครัวเดียวกัน · C-3 ไม่มี) · บันทึกกิจกรรม 1 รายการ',
+        [res0.counts.clients, res0.counts.policies, res0.counts.families, fresh.data.families.map(f => f.name).join(','), cl('C-1').familyId === cl('C-2').familyId && !!cl('C-1').familyId, cl('C-3').familyId, fresh.data.activities.length].join('|'),
+        '4|14|2|ครอบครัวทดสอบดี,ครอบครัวใหม่|true||1');
+      const old1 = oiOldTable(fx, 'C-1', true), new1 = oiNewTable(cl('C-1'), DAY);
+      check(T, 'C-1 ตารางของแอปเดิม (สูตรอ้างอิง) = ค่าคำนวณมือ: ทุน 4.7 ล. · ทุพพลภาพ 1 ล. · มรณ/มะเร็ง 3 แสน · ระยะสุดท้าย 5 แสน · ค่าห้อง 5,000 · AI 7.41 ล. · CI 1 ล. · HB 3,000 · ค่ารักษา 5.125 ล.',
+        old1.cov, '4700000|1000000|300000|500000|5000|7410000|1000000|3000|5125000');
+      check(T, 'C-1 ตารางของ Money Match หลังนำเข้า = ตารางของแอปเดิม ทั้ง 9 คอลัมน์', new1.cov, old1.cov);
+      check(T, 'C-1 เบี้ยต่อปี: แอปเดิม 133,604 (39,380 + 24,500 + 8,280 + 10,452 + 4,992 + 36,000 + 10,000) → Money Match 109,104 เพราะไม่นับเบี้ยสัญญาหลักของ P-2 ที่ชำระครบแล้ว 24,500',
+        old1.annual + ' → ' + new1.annual, '133604 → 109104');
+      check(T, 'C-1 เบี้ยรายงวดรวม (ไม่รวมรายปีและชำระครั้งเดียว): 9,845 + 871 + 416 + 3,000 + 5,000 เท่ากับแอปเดิม', new1.inst + ' = ' + old1.inst, '19132 = 19132');
+      check(T, 'C-1 แถวรวมของตาราง (หน้าจอและ PDF ใช้ชุดนี้) ตรงกับผลรวมรายแถว · กรมธรรม์ 8 ฉบับ มีผลบังคับ 7 · หมวด “อื่น ๆ” ของแอปเดิม 1,995,000 ไม่อยู่ในตาราง (อยู่ในหมายเหตุ)',
+        [new1.m.total.cov.life, new1.m.total.cov.term, new1.m.total.cov.med, new1.m.rows.length, new1.m.activeCount, old1.other, new1.other].join('|'), '4700000|500000|5125000|8|7|1995000|0');
+      const freshB = { id: 'u-b', data: { clients: [], families: [] } };
+      OI.apply(OI.plan(conv, freshB.data, { includeHidden: false }), freshB);
+      const clB = freshB.data.clients.find(c => c.srcId === 'C-1'), oldB = oiOldTable(fx, 'C-1', false), newB = oiNewTable(clB, DAY);
+      check(T, 'ไม่นำเข้ากรมธรรม์ที่ซ่อนจากสรุป: C-1 เหลือ 7 ฉบับ · ทุกคอลัมน์เท่าตารางที่แอปเดิมแสดง (ทุนประกัน 4,100,000) · เบี้ย 97,604 − 24,500 = 73,104',
+        [clB.policies.length, newB.cov === oldB.cov, newB.cov.split('|')[0], oldB.annual, newB.annual].join('|'), '7|true|4100000|97604|73104');
+      const old2 = oiOldTable(fx, 'C-2', true), new2 = oiNewTable(cl('C-2'), DAY), old3 = oiOldTable(fx, 'C-3', true), new3 = oiNewTable(cl('C-3'), DAY);
+      check(T, 'C-2 ตาราง = แอปเดิม (ทุน 1.5 ล. · CI 5 แสน · ค่ารักษา 3 แสน) และเบี้ยต่อปี 47,000 (6,000 + 30,000 + 1,200 + 800 + 9,000) เท่ากัน',
+        [new2.cov, new2.cov === old2.cov, old2.annual, new2.annual].join(' / '), '1500000|0|0|0|0|0|500000|0|300000 / true / 47000 / 47000');
+      check(T, 'C-3 ตาราง = แอปเดิม (ทุน 3 แสน · ค่ารักษา 4 แสน) และเบี้ยต่อปี 75,000 เท่ากัน', [new3.cov, new3.cov === old3.cov, old3.annual, new3.annual].join(' / '), '300000|0|0|0|0|0|0|0|400000 / true / 75000 / 75000');
+
+      /* ── เทียบกับข้อมูลที่มีอยู่ · นำเข้า · นำเข้าซ้ำ · เลิกทำ ── */
+      const u0 = { id: 'u-test', data: {
+        clients: [
+          { id: 'c-old', firstName: 'สมมติ', lastName: 'ทดสอบดี', nickname: 'มดแดง', phone: '', familyId: null, notes: [],
+            policies: [{ id: 'p-old', name: 'ของเดิมในแอป', company: 'AIA', type: 'ตลอดชีพ', number: 'T-111 111 111', premium: 1, lifeCoverage: 5, riders: [] }] },
+          { id: 'c-other', firstName: 'คนอื่น', lastName: 'ไม่เกี่ยว', familyId: 'f-x', policies: [] },
+        ],
+        families: [{ id: 'f-x', name: 'ทดสอบดี' }], activities: [{ icon: '👤', title: 'ของเดิม', time: 'เมื่อวาน' }] } };
+      const plan1 = OI.plan(conv, u0.data);
+      check(T, 'เทียบกับข้อมูลที่มีอยู่: C-1 ชื่อตรงกับลูกค้าเดิม — เพิ่ม 7 ข้าม 1 (เลขกรมธรรม์ซ้ำ แม้พิมพ์มีขีด) เติมเฉพาะช่องที่ว่าง เข้าครอบครัวที่มีอยู่ · อีก 3 คนเป็นลูกค้าใหม่',
+        plan1.map(r => [r.by || 'new', r.add.length, r.skip.length, r.fills.map(f => f.label).join(' '), r.family ? (r.family.id || 'สร้างใหม่') : '-', r.todo].join(',')).join(' | '),
+        'name,7,1,วันเกิด เบอร์โทร อาชีพ,f-x,true | new,3,0,,f-x,true | new,3,0,,-,true | new,0,0,,สร้างใหม่,true');
+      const u1 = copy(u0);
+      const res1 = OI.apply(plan1, u1);
+      const oldC = u1.data.clients[0];
+      check(T, 'นำเข้า: ลูกค้าใหม่ 3 · กรมธรรม์ 13 · ครอบครัวใหม่ 1 · เติมช่อง 3 — ลูกค้าเดิมได้กรมธรรม์ต่อท้าย (1 → 8 ฉบับ) ของเดิมและลูกค้าคนอื่นไม่ถูกแตะ',
+        [res1.counts.clients, res1.counts.policies, res1.counts.families, res1.counts.fills, u1.data.clients.length, oldC.policies.length, J(oldC.policies[0]) === J(u0.data.clients[0].policies[0]), J(u1.data.clients[1]) === J(u0.data.clients[1])].join('|'),
+        '3|13|1|3|5|8|true|true');
+      check(T, 'นำเข้า: ลูกค้าเดิม — ชื่อเล่นที่มีอยู่ไม่ถูกทับ · ช่องว่างถูกเติม · เข้าครอบครัวที่มีอยู่ · หมายเหตุและ LINE ของแอปเดิมมาเป็นบันทึก 1 รายการ · จำรหัสของแอปเดิม',
+        [oldC.nickname, oldC.dob, oldC.phone, oldC.job, oldC.familyId, oldC.notes.length, /^จากแอปสรุปกรมธรรม์ — ลูกค้าตัวอย่าง · LINE: mod\.t$/.test((oldC.notes[0] || {}).text || ''), oldC.srcId].join('|'),
+        'มดแดง|1988-03-12|081-111-2222|พนักงานบริษัท|f-x|1|true|C-1');
+      const nu = u1.data.clients.slice(2);
+      check(T, 'นำเข้า: ลูกค้าใหม่ 3 คนมีรหัสไม่ซ้ำ รูปแบบเดียวกับหน้าลูกค้า (policies / financialGoals / notes) · กิจกรรม +1',
+        [new Set(u1.data.clients.map(c => c.id)).size, nu.every(c => Array.isArray(c.policies) && Array.isArray(c.financialGoals) && Array.isArray(c.notes) && /^c\d+$/.test(c.id)), nu.map(c => c.firstName).join(','),
+         u1.data.activities.length, u1.data.activities[1].title].join('|'), '5|true|วิไล,นางสาวตัวอย่าง,ไม่มี|2|นำเข้าจากแอปสรุปกรมธรรม์ (ลูกค้าใหม่ 3 คน · กรมธรรม์ 13 ฉบับ)');
+      const plan2 = OI.plan(conv, u1.data);
+      check(T, 'นำเข้าไฟล์เดิมอีกครั้ง: จับคู่ด้วยรหัสของแอปเดิมทั้ง 4 คน · ไม่มีอะไรให้เพิ่ม (ข้าม 14 ฉบับ) → ไม่เกิดรายการซ้ำ',
+        [plan2.map(r => r.by).join(','), plan2.reduce((s, r) => s + r.add.length, 0), plan2.reduce((s, r) => s + r.skip.length, 0), plan2.some(r => r.todo)].join('|'), 'src,src,src,src|0|14|false');
+      const u2 = copy(u1);
+      OI.apply(plan2.filter(r => r.todo), u2);
+      check(T, 'นำเข้าซ้ำ (ไม่มีรายการให้ทำ): ข้อมูลไม่เปลี่ยนแม้แต่ช่องเดียว', J(u2) === J(u1), true);
+      const u3 = copy(u1);
+      u3.data.clients[2].firstName = 'วิไลวรรณ';                    /* ผู้ใช้แก้ชื่อใน Money Match */
+      const gone = u3.data.clients[2].policies.shift();             /* และลบกรมธรรม์ที่นำเข้าไป 1 ฉบับ */
+      const plan3 = OI.plan(conv, u3.data);
+      check(T, 'หลังแก้ชื่อลูกค้าใน Money Match: ยังจับคู่ได้ด้วยรหัสของแอปเดิม · กรมธรรม์ที่ลบไปแล้วถูกเสนอให้เพิ่มกลับ 1 ฉบับ (เลือกไม่นำเข้าได้)',
+        [plan3[1].by, plan3[1].add.length, !!plan3[1].add[0] && plan3[1].add[0].policy.srcId === gone.srcId, gone.srcId].join('|'), 'src|1|true|P-11');
+      const u4 = copy(u1);
+      OI.undo(res1, u4);
+      check(T, 'เลิกทำการนำเข้า: ข้อมูลกลับเป็นเหมือนก่อนนำเข้าทุกช่อง (ลูกค้า · กรมธรรม์ · ครอบครัว · ช่องที่เติม · บันทึก · กิจกรรม)', J(u4) === J(u0), true);
+      check(T, 'ตัวเลือกไม่นำเข้ากรมธรรม์ที่ซ่อนจากสรุป: C-1 เพิ่ม 6 แทน 7', OI.plan(conv, u0.data, { includeHidden: false })[0].add.length, 6);
+
+      /* ── หน้าต่างนำเข้า: ขับด้วยการคลิกจริงในหน้านี้ · ข้อมูลอยู่ในหน่วยความจำ ไม่แตะข้อมูลของผู้ใช้ ── */
+      let mem = copy(u0), doneCalls = 0;
+      const host = { getUser: () => copy(mem), update: fn => { const u = copy(mem); fn(u); mem = u; }, onDone: () => { doneCalls++; } };
+      const el = id => document.getElementById(id), txt = id => ((el(id) || {}).textContent || '').replace(/\s+/g, ' ').trim();
+      const until = async fn => { for (let i = 0; i < 200; i++) { const v = fn(); if (v) return v; await new Promise(r => setTimeout(r, 25)); } return null; };
+      const give = buf => { const dt = new DataTransfer(); dt.items.add(new File([buf], 'ฐานข้อมูลกรมธรรม์ - ทดสอบ.xlsx')); el('oi-file').files = dt.files; el('oi-file').dispatchEvent(new Event('change')); };
+      try {
+        OI.open(host);
+        check(T, 'หน้าต่าง: เปิดที่ขั้นที่ 1 มีวิธีดาวน์โหลดไฟล์ 3 ข้อ และปุ่มเลือกไฟล์', [txt('oi-step'), document.querySelectorAll('#oi-body .oi-steps li').length, !!el('oi-pick')].join('|'), 'ขั้นที่ 1 / 3 · เลือกไฟล์|3|true');
+        give(await oiXlsx(SH, { deflate: true }));
+        await until(() => el('oi-list'));
+        check(T, 'หน้าต่าง: เลือกไฟล์แล้วไปขั้นตรวจ — ลูกค้าใหม่ 3 · กรมธรรม์ที่จะเพิ่ม 13 · มีอยู่แล้ว 1 · ข้าม 1 · ข้อสังเกต 14 ข้อ · ยังไม่บันทึกอะไร',
+          [txt('oi-step'), txt('oi-n-new'), txt('oi-n-pol'), txt('oi-n-have'), txt('oi-n-skip'), document.querySelectorAll('#oi-notes li').length, J(mem) === J(u0)].join('|'), 'ขั้นที่ 2 / 3 · ตรวจก่อนนำเข้า|3|13|1|1|14|true');
+        el('oi-hidden').click();
+        const afterHidden = txt('oi-n-pol');
+        document.querySelector('#oi-list input[data-i="2"]').click();
+        document.querySelector('#oi-list [data-open="0"]').click();
+        check(T, 'หน้าต่าง: ไม่ติ๊กกรมธรรม์ที่ซ่อน → 12 ฉบับ · ไม่เลือกลูกค้าคนที่ 3 → ลูกค้าใหม่ 2 กรมธรรม์ 9 · ดูรายการของคนแรก 7 บรรทัด (ข้าม 1) · ปุ่มบอกจำนวนที่จะนำเข้า',
+          [afterHidden, txt('oi-n-new'), txt('oi-n-pol'), document.querySelectorAll('#oi-list .oi-pols li').length, document.querySelectorAll('#oi-list .oi-pols li.skip').length, txt('oi-go')].join('|'),
+          '12|2|9|7|1|นำเข้า ลูกค้าใหม่ 2 คน · กรมธรรม์ 9 ฉบับ');
+        el('oi-go').click();
+        check(T, 'หน้าต่าง: กดนำเข้า → ขั้นที่ 3 บอกผล และข้อมูลถูกบันทึก (ลูกค้า 2 → 4 คน · ลูกค้าเดิมมี 7 ฉบับ)',
+          [txt('oi-step'), txt('oi-result'), mem.data.clients.length, mem.data.clients[0].policies.length].join('|'), 'ขั้นที่ 3 / 3 · เสร็จ|ลูกค้าใหม่ 2 คน · กรมธรรม์ 9 ฉบับ · ครอบครัวใหม่ 1 · เติมช่องที่ว่าง 3 ช่อง|4|7');
+        el('oi-undo').click();
+        check(T, 'หน้าต่าง: กด “เลิกทำการนำเข้านี้” → ข้อมูลกลับเป็นเหมือนก่อนนำเข้าทุกช่อง', [txt('oi-step'), J(mem) === J(u0), !!el('oi-undo')].join('|'), 'ขั้นที่ 3 / 3 · เลิกทำแล้ว|true|false');
+        el('oi-close').click();
+        check(T, 'หน้าต่าง: ปิดแล้วหายจากหน้า และแจ้งหน้าที่เปิดให้วาดรายชื่อใหม่ 1 ครั้ง', [!el('oi-overlay'), doneCalls].join('|'), 'true|1');
+        OI.open(host);
+        give(new TextEncoder().encode('ไม่ใช่ไฟล์ excel '.repeat(20)).buffer);
+        await until(() => el('oi-err'));
+        const errA = txt('oi-err');
+        give(await oiXlsx([{ name: 'Sheet1', rows: [['a'], [1]] }]));
+        await until(() => el('oi-err') && txt('oi-err') !== errA);
+        const errB = txt('oi-err');
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        check(T, 'หน้าต่าง: ไฟล์ผิดประเภท / ไม่ใช่ฐานข้อมูลของแอปเดิม → บอกเหตุผลและให้เลือกไฟล์ใหม่ · กด Esc ปิดได้ · ไม่มีข้อมูลเปลี่ยน',
+          [/^เปิดไฟล์นี้ไม่ได้/.test(errA), /^ไม่พบชีต/.test(errB), !el('oi-overlay'), doneCalls, J(mem) === J(u0)].join('|'), 'true|true|true|1|true');
+      } finally { OI.close(); }
+
+      /* ── ปุ่มในหน้ารายชื่อลูกค้า และช่อง “หมายเหตุ” ของกรมธรรม์ในหน้าสรุปกรมธรรม์ ── */
+      const CW = await openPage('clients.html'), CD = CW.document;
+      CD.getElementById('btn-office-import').click();
+      const opened = !!CD.getElementById('oi-overlay') && (CD.getElementById('oi-step') || {}).textContent;
+      CW.OfficeImport.close();
+      check(T, 'หน้ารายชื่อลูกค้า: มีปุ่ม “นำเข้าจากแอปสรุปกรมธรรม์” กดแล้วเปิดหน้าต่างขั้นที่ 1 · ปิดแล้วหาย',
+        [(CD.getElementById('btn-office-import').textContent || '').trim(), opened, !CD.getElementById('oi-overlay')].join('|'), 'นำเข้าจากแอปสรุปกรมธรรม์|ขั้นที่ 1 / 3 · เลือกไฟล์|true');
+      const W = await openPage('policies.html'), D = W.document, $ = id => D.getElementById(id);
+      const kpi = (CD.getElementById('p-stat-cov').textContent || '').replace(/\s+/g, '');
+      check(T, 'หน้ารายชื่อลูกค้า: การ์ด “ความคุ้มครองรวม” = ทุนหลักของกรมธรรม์ที่มีผลบังคับ 2,000,000 + 3,000,000 + 1,000,000 (เดิมอ่านช่องของกรมธรรม์รุ่นเก่า จึงขึ้น ฿0) และเท่ากับหน้าสรุปกรมธรรม์',
+        kpi + ' | ' + (kpi.replace(/[^\d]/g, '') === ($('dhs-coverage').textContent || '').replace(/[^\d]/g, '')), '฿6,000,000 | true');
+      const snapshot = J(W.getCurrentClient().policies);
+      const NOTE = 'ช่องทางชำระ: หักบัตรเครดิต\nไฟล์แนบ: https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUv/view\n<img src=x onerror="window.__oiXss=1">';
+      try {
+        W.openPolicyFormForEdit(0);
+        const empty = $('p-note').value;
+        $('p-note').value = NOTE;
+        W.addPolicy();
+        const saved = W.getCurrentClient().policies[0];
+        check(T, 'ฟอร์มกรมธรรม์: มีช่อง “หมายเหตุ” — กรมธรรม์เดิมเปิดมาว่าง · พิมพ์แล้วบันทึกได้ ช่องอื่นไม่เปลี่ยน (เบี้ย 50,000 · สัญญาเพิ่มเติม 2)',
+          [empty === '', saved.note === NOTE, saved.premium, (saved.riders || []).length, saved.name].join('|'), 'true|true|50000|2|ตลอดชีพ 20/99');
+        W.openDetail(0);
+        const box = $('md-note');
+        check(T, 'รายละเอียดกรมธรรม์: แสดงหมายเหตุ · ลิงก์ไฟล์แนบกดได้ (เปิดแท็บใหม่) · ข้อความที่มีแท็ก HTML แสดงเป็นตัวอักษร ไม่ถูกรัน',
+          [$('md-note-item').style.display !== 'none', box.querySelectorAll('a').length, (box.querySelector('a') || {}).href, (box.querySelector('a') || {}).target, box.querySelectorAll('img').length,
+           /<img src=x/.test(box.textContent), W.__oiXss === undefined].join('|'), 'true|1|https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUv/view|_blank|0|true|true');
+        W.closeDetail();
+        W.openDetail(1);
+        const hiddenForEmpty = $('md-note-item').style.display;
+        W.closeDetail();
+        W.openPolicyFormForEdit(0);
+        const reopened = $('p-note').value === NOTE && $('p-note').rows;
+        W.toggleForm();                                             /* ปิดฟอร์มแก้ไข */
+        W.toggleForm();                                             /* เปิดฟอร์มเพิ่มใหม่ */
+        const cleared = $('p-note').value;
+        W.toggleForm();
+        check(T, 'หมายเหตุ: กรมธรรม์ที่ไม่มีหมายเหตุไม่แสดงหัวข้อนี้ · เปิดฟอร์มแก้ไขอีกครั้งข้อความยังอยู่ (ช่องสูง 4 บรรทัด) · ฟอร์มเพิ่มใหม่ช่องว่าง',
+          [hiddenForEmpty, reopened, cleared === ''].join('|'), 'none|4|true');
+        /* บรรทัดยาว (เช่น ลิงก์ไฟล์แนบ) ที่ช่องตัดขึ้นบรรทัดใหม่เอง: ช่องขยายจนเห็นข้อความครบ · ยาวมากหยุดที่ 260px แล้วเลื่อนดูในช่อง · ไม่มีหมายเหตุ = ความสูงปกติ */
+        W.openPolicyFormForEdit(0);
+        const ta = $('p-note');
+        const fitA = ta.clientHeight > 0 && ta.scrollHeight <= ta.clientHeight + 2;
+        ta.value = Array.from({ length: 60 }, (_, i) => 'บรรทัดที่ ' + (i + 1)).join('\n');
+        W.fitPolicyNote();
+        const fitB = ta.style.height + '/' + ta.rows;
+        ta.value = '';
+        W.fitPolicyNote();
+        const fitC = ta.style.height + '/' + ta.rows;
+        W.toggleForm();
+        check(T, 'หมายเหตุยาว: ช่องในฟอร์มขยายจนเห็นข้อความครบ ไม่ต้องเลื่อน · ยาวมาก (60 บรรทัด) หยุดที่ 260px · ช่องว่างกลับเป็น 2 บรรทัด',
+          [fitA, fitB, fitC].join('|'), 'true|260px/10|/2');
+        /* สถานะที่ไม่อยู่ในรายการ (มากับการนำเข้า เช่น “รอพิจารณา”) — เปิดแก้ไขแล้วบันทึก ต้องไม่กลายเป็น “มีผลบังคับ” เอง */
+        patchMock(c => { c.policies[0].status = 'รอพิจารณา'; });
+        W.openPolicyFormForEdit(0);
+        const stSel = $('p-status');
+        const stShown = [stSel.value, stSel.options.length, (stSel.selectedOptions[0] || {}).textContent, /^ไม่มีผลบังคับ/.test($('p-status-hint').textContent)].join('/');
+        W.addPolicy();
+        const stKept = W.getCurrentClient().policies[0].status;
+        W.openPolicyFormForEdit(0);
+        stSel.value = 'ขาดอายุ';
+        W.onPolicyStatusChange();
+        W.addPolicy();
+        const stChanged = W.getCurrentClient().policies[0].status;
+        W.openPolicyFormForEdit(0);
+        const stAfter = stSel.value + '/' + stSel.options.length;
+        W.toggleForm();                                             /* ปิดฟอร์มแก้ไข */
+        patchMock(c => { c.policies[0].status = 'รอพิจารณา'; });
+        W.openPolicyFormForEdit(0);
+        W.toggleForm();                                             /* ปิดทั้งที่ยังมีตัวเลือกเพิ่ม */
+        W.toggleForm();                                             /* เปิดฟอร์มเพิ่มใหม่ */
+        const stFresh = stSel.value + '/' + stSel.options.length;
+        W.toggleForm();
+        check(T, 'สถานะที่ไม่อยู่ในรายการ (กรมธรรม์ที่นำเข้า): ฟอร์มแก้ไขแสดงสถานะเดิมเป็นตัวเลือกเพิ่ม พร้อมคำเตือนว่าไม่มีผลบังคับ · บันทึกแล้วสถานะไม่เปลี่ยนเอง · เลือกสถานะอื่นได้ · ฟอร์มเพิ่มใหม่ไม่มีตัวเลือกเพิ่มค้าง',
+          [stShown, stKept, stChanged, stAfter, stFresh].join('|'), 'รอพิจารณา/7/รอพิจารณา (สถานะเดิม)/true|รอพิจารณา|ขาดอายุ|ขาดอายุ/6|มีผลบังคับ/6');
+      } finally {
+        patchMock(c => { c.policies = JSON.parse(snapshot); });
+        const us = readUsers(), u = currentUser(us);
+        if (u && u.data && Array.isArray(u.data.activities)) {
+          u.data.activities = u.data.activities.filter(a => !(a && /^แก้ไขกรมธรรม์ ตลอดชีพ 20\/99 \(ทดสอบ\)$/.test(a.title || '')));
           writeUsers(us);
         }
       }

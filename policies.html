@@ -592,6 +592,16 @@
     }
     .pf-row input[readonly] { background: #FAFAFA; }
     .pf-row select { cursor: pointer; }
+    /* หมายเหตุของกรมธรรม์ — ช่องหลายบรรทัด (ข้อมูลที่นำเข้าจากแอปสรุปกรมธรรม์จดสิ่งที่ไม่มีช่องไว้ที่นี่) */
+    .pf-row.pf-row-note { align-items: start; }
+    .pf-row.pf-row-note label { padding-top: 10px; }
+    .pf-row textarea {
+      width: 100%; padding: 10px 14px; min-height: 64px; resize: vertical;
+      border: 1.5px solid var(--gray-700); border-radius: 16px;
+      font-family: var(--font); font-size: .9rem; line-height: 1.55;
+      background: white; box-sizing: border-box; color: var(--gray-800);
+    }
+    .pf-row textarea:focus { outline: none; border-color: var(--red-primary); box-shadow: 0 0 0 3px var(--red-soft); }
     /* คำอธิบายใต้ช่อง (สถานะกรมธรรม์ · เบี้ยรวมต่อปี) — อยู่ใต้ช่องกรอก ไม่ใต้ป้ายชื่อ */
     .pf-row .pf-row-hint { grid-column: 2; margin-top: -8px; font-size: .78rem; color: var(--gray-600); line-height: 1.45; }
     .pf-row .pf-row-hint:empty { display: none; }
@@ -1487,6 +1497,11 @@
               <label>วันที่ชำระเบี้ยครั้งสุดท้าย</label>
               <input id="p-end" type="date">
             </div>
+            <!-- 12. หมายเหตุ (ไม่มีผลกับการคำนวณ) -->
+            <div class="pf-row pf-row-note">
+              <label for="p-note">หมายเหตุ</label>
+              <textarea id="p-note" rows="2" maxlength="4000" placeholder="เว้นว่างได้ — เช่น ช่องทางชำระเบี้ย รายละเอียดแบบประกัน"></textarea>
+            </div>
 
             <!-- Type-specific dynamic fields -->
             <div id="pf-type-specific"></div>
@@ -1767,6 +1782,7 @@
         <div class="detail-grid">
           <div class="detail-item"><div class="d-lbl">บันทึกเมื่อ</div><div class="d-val" id="md-added">—</div></div>
           <div class="detail-item"><div class="d-lbl">ประเภทประกัน</div><div class="d-val" id="md-type">—</div></div>
+          <div class="detail-item" id="md-note-item" style="display:none;grid-column:1/-1;"><div class="d-lbl">หมายเหตุ</div><div class="d-val" id="md-note" style="font-weight:400;font-size:.88rem;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;"></div></div>
         </div>
       </div>
 
@@ -3678,6 +3694,8 @@ function openDetail(i) {
   const agentItem = document.getElementById('md-agent-item');
   agentItem.style.display = p.agent ? '' : 'none';
   document.getElementById('md-agent').textContent    = p.agent || '—';
+  document.getElementById('md-note-item').style.display = String(p.note || '').trim() ? '' : 'none';
+  renderPolicyNote(document.getElementById('md-note'), p.note);
   const termItem = document.getElementById('md-terminal-item');
   termItem.style.display = Number(p.terminalAmount || 0) > 0 ? '' : 'none';
   document.getElementById('md-terminal-amt').textContent = fmt(Number(p.terminalAmount) || 0) + ' บาท';
@@ -4643,6 +4661,44 @@ function setVal(id, v) {
   const el = document.getElementById(id);
   if (el) el.value = v == null ? '' : v;
 }
+/* หมายเหตุของกรมธรรม์ → ข้อความ + ลิงก์ https ที่กดได้ (เช่น ไฟล์แนบใน Google Drive ของแอปสรุปกรมธรรม์เดิม)
+   สร้างเป็น DOM ทีละชิ้น ไม่ใช้ innerHTML — ข้อความในหมายเหตุไม่ถูกตีความเป็น HTML */
+function renderPolicyNote(el, text) {
+  el.textContent = '';
+  String(text || '').trim().split(/(https:\/\/[^\s<>"']+)/g).forEach((part, i) => {
+    if (!part) return;
+    if (i % 2) {
+      const a = document.createElement('a');
+      a.href = part; a.textContent = part; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      a.style.color = 'var(--red-light)';
+      el.appendChild(a);
+    } else el.appendChild(document.createTextNode(part));
+  });
+}
+/* ช่องหมายเหตุในฟอร์ม: สูงตามข้อความ — นับบรรทัดก่อน (2–10 บรรทัด) · บรรทัดยาวที่ช่องตัดขึ้นบรรทัดใหม่เองจนข้อความยังล้นช่อง
+   → ขยายตามความสูงจริงของข้อความ (ไม่เกิน 260px ยาวกว่านั้นเลื่อนดูในช่อง) · วัดได้เฉพาะตอนฟอร์มเปิดอยู่ */
+function fitPolicyNote() {
+  const el = document.getElementById('p-note');
+  if (!el) return;
+  el.rows = Math.min(10, Math.max(2, String(el.value || '').split('\n').length + 1));
+  el.style.height = '';
+  if (el.clientHeight > 0 && el.scrollHeight > el.clientHeight + 2) el.style.height = Math.min(260, el.scrollHeight + 4) + 'px';
+}
+/* ช่องสถานะในฟอร์ม: สถานะที่ไม่อยู่ในรายการ (กรมธรรม์ที่นำเข้าจากแอปสรุปกรมธรรม์อาจมี เช่น “รอพิจารณา”) → เพิ่มเป็นตัวเลือกชั่วคราวของฉบับนี้
+   ไม่อย่างนั้นช่องจะขึ้น “มีผลบังคับ” เอง แล้วกดบันทึก = เปลี่ยนสถานะ (กลับมานับทุนและเบี้ย) ทั้งที่ผู้ใช้ไม่ได้เลือก */
+function setPolicyStatusField(status) {
+  const sel = document.getElementById('p-status');
+  if (!sel) return;
+  Array.from(sel.querySelectorAll('option[data-extra]')).forEach(o => o.remove());
+  const s = String(status == null ? '' : status).trim();
+  if (s && CALC.POLICY_STATUSES.indexOf(s) < 0) {
+    const o = document.createElement('option');
+    o.value = s; o.textContent = s + ' (สถานะเดิม)'; o.setAttribute('data-extra', '1');
+    sel.appendChild(o);
+  }
+  sel.value = s || CALC.POLICY_ACTIVE;
+  onPolicyStatusChange();
+}
 
 function populatePolicyForm(p) {
   if (!p) return;
@@ -4657,8 +4713,9 @@ function populatePolicyForm(p) {
   setVal('p-name',             p.name);
   setVal('p-company',          p.company);
   setVal('p-agent',            p.agent);
-  setVal('p-status',           CALC.POLICY_STATUSES.indexOf(p.status) >= 0 ? p.status : CALC.POLICY_ACTIVE);
-  onPolicyStatusChange();
+  setVal('p-note',             p.note);
+  fitPolicyNote();
+  setPolicyStatusField(p.status);
   setVal('p-life-cov',         p.lifeCoverage || (p.pa && p.pa.accidentLifeCoverage) || '');
   setVal('p-disability',       p.disabilityAmount);
   setVal('p-terminal',         p.terminalAmount);
@@ -4744,6 +4801,7 @@ function addPolicy() {
   const payMode = _pfPayMode().key;
   const status  = document.getElementById('p-status').value || CALC.POLICY_ACTIVE;
   const agent   = document.getElementById('p-agent').value.trim();
+  const note    = document.getElementById('p-note').value.trim();
   const terminalAmount = parseMoney(document.getElementById('p-terminal'));
   const number  = document.getElementById('p-number').value.trim();
   const start   = document.getElementById('p-start').value;
@@ -4858,6 +4916,7 @@ function addPolicy() {
       disabilityAmount, covUpToAge,
       // ─── งวดชำระ · สถานะ · ตัวแทนที่ดูแล · เจ็บป่วยระยะสุดท้าย (calc.js หมวด 4a) ───
       payMode, status, agent, terminalAmount,
+      note,
       // ─── Type-specific (สะสมทรัพย์) ───
       ...(endowmentData ? { endowment: endowmentData } : {}),
       // ─── Type-specific (บำนาญ) ───
@@ -4938,7 +4997,7 @@ function deletePolicy(i) {
 
 function clearPolicyForm() {
   ['p-name','p-company','p-number','p-start','p-end','p-life-cov','p-premium',
-   'p-disability','p-cov-up-to-age','p-agent','p-terminal',
+   'p-disability','p-cov-up-to-age','p-agent','p-terminal','p-note',
    'p-pay-main','p-pay-rider','p-plan-years','p-paid-up',
    'p-rider-health-cov','p-rider-health-prem',
    'p-rider-income-daily','p-rider-income-prem',
@@ -4956,8 +5015,8 @@ function clearPolicyForm() {
   /* งวดชำระ = รายปี · สถานะ = มีผลบังคับ · ล้างค่าต่อปีที่ช่องเบี้ยจำไว้ */
   setPolicyPayMode('');
   setPolicyPremiumYear(0);
-  document.getElementById('p-status').value = CALC.POLICY_ACTIVE;
-  onPolicyStatusChange();
+  setPolicyStatusField('');
+  fitPolicyNote();
   pendingEndorsements = [];
   renderPendingEndorseList();
   document.getElementById('p-endorse-form').style.display = 'none';
