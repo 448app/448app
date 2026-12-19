@@ -15,5 +15,5 @@ window.AIA_DRIVE = {
   enabled: true,
   clientId: '2200674251-7749e4hb4m76k7g6jab4rphsdrt9k39e.apps.googleusercontent.com',
   images: true,
-  calendar: false,
+  calendar: true,
 };
