@@ -12,6 +12,7 @@
   <script src="icons.js"></script><script src="calc.js"></script><script src="sidebar-scroll.js"></script>
   <script src="money-input.js"></script>
   <script src="policy-scan.js"></script>
+  <script src="policy-files.js"></script>
   <script src="family-summary.js"></script>
   <script>
     firebase.initializeApp({
@@ -714,6 +715,21 @@
     .pf-scan-dates small { display: block; color: var(--gray-600); margin-top: 4px; line-height: 1.5; }
     .pf-scan-info details summary { cursor: pointer; color: var(--red-light); font-size: .8rem; }
     .pf-scan-info pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono), var(--font); font-size: .74rem; background: white; border: 1px solid #EBD9B8; border-radius: 8px; padding: 8px; max-height: 180px; overflow: auto; margin-top: 6px; }
+    /* แนบรูปที่อ่านเป็นไฟล์แนบของกรมธรรม์ (policy-files.js) */
+    .pf-scan-attach { display: flex; align-items: flex-start; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid #EBD9B8; font-size: .82rem; line-height: 1.5; color: var(--gray-800); cursor: pointer; }
+    .pf-scan-attach input { width: 18px; height: 18px; margin: 2px 0 0; flex: none; accent-color: var(--red-primary); }
+    .pf-scan-attach small { display: block; color: var(--gray-600); font-size: .76rem; }
+    /* ไฟล์แนบในฟอร์มเพิ่ม/แก้ไข + ตัวบอกจำนวนไฟล์ในตารางสรุป */
+    .pf-files-btn { font-size: .8rem; padding: 5px 14px; min-height: 32px; border-radius: 30px; border: 1.5px solid var(--red-primary); background: white; color: var(--red-primary); cursor: pointer; font-weight: 700; font-family: var(--font); }
+    .pf-files-btn:hover { background: var(--red-primary); color: white; }
+    /* จอสัมผัส: ปุ่ม “ถ่ายรูป / แนบไฟล์” สูงพอให้กดง่าย · หัวข้อกับปุ่มขึ้นบรรทัดใหม่ได้เมื่อจอแคบ */
+    @media (pointer: coarse) {
+      .pf-files-btn, #md-files-section .endorse-add-btn { min-height: 38px; padding: 6px 14px; font-size: .82rem; }
+      #md-files-section .endorse-section-title-row { flex-wrap: wrap; gap: 8px; }
+    }
+    .pf-files-drop { margin: 8px 0 0; font-size: .78rem; color: #8A5A12; line-height: 1.5; }
+    .pf-files-drop button { margin-left: 6px; padding: 2px 10px; border-radius: 30px; border: 1.5px solid #D9B878; background: white; color: #8A5A12; font: 700 .74rem var(--font); cursor: pointer; }
+    .sum-files { display: inline-block; margin: 3px 0 0 4px; padding: 1px 6px; border-radius: 999px; background: #FBF2E4; color: #8A5A12; font-size: max(10px, .88em); font-weight: 600; white-space: nowrap; }
     .scan-zoom { display: none; position: fixed; inset: 0; z-index: 600; background: rgba(0,0,0,.85); align-items: center; justify-content: center; padding: 16px; cursor: zoom-out; }
     .scan-zoom.open { display: flex; }
     .scan-zoom img { max-width: 100%; max-height: 100%; border-radius: 6px; }
@@ -1587,6 +1603,19 @@
                   </div>
                 </div>
               </div>
+
+              <!-- ไฟล์แนบ (policy-files.js) — รูป/PDF ของกรมธรรม์ บันทึกพร้อมกรมธรรม์เมื่อกด "บันทึก" -->
+              <div style="margin-top:14px;" id="pf-files-section">
+                <div class="form-section-hdr">📁 ไฟล์แนบ <span id="p-files-count"></span></div>
+                <div id="p-files-list" style="margin-bottom:8px;"></div>
+                <div class="pfl-add-row">
+                  <button type="button" id="p-files-add" class="pf-files-btn" onclick="document.getElementById('p-files-input').click()">+ แนบไฟล์</button>
+                  <button type="button" id="p-files-camera" class="pf-files-btn" onclick="document.getElementById('p-files-input-camera').click()" style="display:none;">📷 ถ่ายรูป</button>
+                </div>
+                <p class="pfl-hint" id="p-files-hint"></p>
+                <input type="file" id="p-files-input" accept="image/*,application/pdf" multiple hidden onchange="onFormFilesPicked(this)">
+                <input type="file" id="p-files-input-camera" accept="image/*" capture="environment" hidden onchange="onFormFilesPicked(this)">
+              </div>
             </div>
 
             <div id="p-error" style="display:none;margin-top:14px;background:#EEF1FA;border:1px solid #D4BA82;border-radius:8px;padding:9px 14px;font-size:.85rem;color:#1B2A5E;"></div>
@@ -1936,6 +1965,22 @@
             <button class="btn btn-outline" onclick="toggleEndorseForm()" style="padding:8px 16px;font-size:.85rem;">ยกเลิก</button>
           </div>
         </div>
+      </div>
+
+      <!-- Section 7: ไฟล์แนบ (policy-files.js) — รูป/PDF ของกรมธรรม์ฉบับนี้ แนบแล้วบันทึกทันที -->
+      <div class="detail-section" id="md-files-section">
+        <div class="detail-section-title">
+          <div class="endorse-section-title-row">
+            <span>📁 ไฟล์แนบ <span id="md-files-count"></span></span>
+            <span class="pfl-add-row">
+              <button type="button" id="md-files-camera" class="endorse-add-btn" onclick="document.getElementById('md-files-input-camera').click()" style="display:none;">📷 ถ่ายรูป</button>
+              <button type="button" id="md-files-add" class="endorse-add-btn" onclick="document.getElementById('md-files-input').click()">+ แนบไฟล์</button>
+            </span>
+          </div>
+        </div>
+        <div id="md-files-list"></div>
+        <input type="file" id="md-files-input" accept="image/*,application/pdf" multiple hidden onchange="onPolicyFilesPicked(this)">
+        <input type="file" id="md-files-input-camera" accept="image/*" capture="environment" hidden onchange="onPolicyFilesPicked(this)">
       </div>
     </div><!-- /modal-body -->
     <!-- footer view mode -->
@@ -2738,6 +2783,11 @@ function renderTable(policies) {
   /* (คำว่า “ไม่นับ” ห้ามตัดบรรทัดกลางคำ — ช่องเบี้ยแคบ) */
   const offNote = r => partOff(r) ? '<span class="sum-off"><span class="sum-note">ชำระครบ ' + sumFmt(r.premOff) + ' <span style="white-space:nowrap;">ไม่นับ</span></span></span>' : '';
   const delBtn = r => '<button type="button" class="tbl-btn del" onclick="event.stopPropagation();deletePolicy(' + r.i + ')" title="ลบกรมธรรม์นี้" aria-label="ลบกรมธรรม์ ' + E(r.name) + '">🗑️</button>';
+  /* ตัวบอกว่ากรมธรรม์มีไฟล์แนบ (policy-files.js) — กดชื่อแบบประกันเพื่อเปิดดู */
+  const filesTag = (r, flat) => {
+    const n = window.PolicyFiles ? PolicyFiles.list(policies[r.i]).length : 0;
+    return n ? '<span class="sum-files"' + (flat ? ' style="margin:0;"' : '') + ' title="มีไฟล์แนบ ' + n + ' ไฟล์ — กดชื่อแบบประกันเพื่อเปิดดู">📁 ' + n + '</span>' : '';
+  };
 
   const cell = (r, c) => {
     switch (c.key) {
@@ -2745,7 +2795,7 @@ function renderTable(policies) {
       case 'company': return r.company ? E(r.company) : dash;
       case 'number':  return r.number ? '<span class="sum-no">' + E(r.number) + '</span>' : dash;
       case 'plan':    return '<button type="button" class="sum-plan" onclick="event.stopPropagation();openDetail(' + r.i + ')" title="ดูรายละเอียด / แก้ไข">' + (E(r.name) || '-') + '</button>' +
-                             (r.type ? '<br><span class="sum-pill">' + E(r.type) + '</span>' : '');
+                             (r.type ? '<br><span class="sum-pill">' + E(r.type) + '</span>' : '') + filesTag(r);
       case 'agent':   return r.agent ? E(r.agent) : dash;
       case 'start':   return r.start ? num0(r.start) : dash;
       case 'end':     return (r.end ? num0(r.end) : dash) + (r.expiring ? '<span class="sum-flag warn">อีก ' + r.daysLeft + ' วัน</span>' : '');
@@ -2832,7 +2882,7 @@ function renderTable(policies) {
         (partOff(r) ? '<br><span class="sum-off"><span class="sum-unit">ชำระครบแล้ว ' + sumFmt(r.premOff) + ' /ปี · ไม่นับในยอดรวม</span></span>' : '');
     return '<div class="sum-card' + (off(r) ? ' inactive' : '') + '" onclick="openDetail(' + r.i + ')">' +
       '<div class="sum-card-top"><b>' + r.no + '.</b> <span class="sum-no">' + (E(r.number) || '-') + '</span>' +
-        (r.company ? ' <span class="sum-card-co">' + E(r.company) + '</span>' : '') + (r.type ? ' <span class="sum-pill" style="margin-top:0;">' + E(r.type) + '</span>' : '') + '</div>' +
+        (r.company ? ' <span class="sum-card-co">' + E(r.company) + '</span>' : '') + (r.type ? ' <span class="sum-pill" style="margin-top:0;">' + E(r.type) + '</span>' : '') + filesTag(r, true) + '</div>' +
       '<div class="sum-card-plan"><button type="button" class="sum-plan" onclick="event.stopPropagation();openDetail(' + r.i + ')">' + (E(r.name) || '-') + '</button></div>' +
       (meta ? '<div class="sum-card-meta">' + meta + '</div>' : '') +
       (lines ? '<div class="sum-card-lines">' + lines + '</div>' : '') +
@@ -3920,6 +3970,9 @@ function openDetail(i) {
     clearEndorseForm();
   }
 
+  // ไฟล์แนบ
+  renderPolicyFiles(i);
+
   document.getElementById('detail-modal').classList.add('open');
   document.body.style.overflow = 'hidden';
 }
@@ -3927,6 +3980,7 @@ function openDetail(i) {
 function closeDetail() {
   document.getElementById('detail-modal').classList.remove('open');
   document.body.style.overflow = '';
+  if (window.PolicyFiles) PolicyFiles.clearList(document.getElementById('md-files-list'));   /* คืนหน่วยความจำของรูปย่อ */
 }
 
 function handlePolicyOverlayClick(e) {
@@ -3938,7 +3992,7 @@ function toggleForm() {
   const f   = document.getElementById('add-form');
   const open = f.classList.toggle('open');
   if (!open) clearPolicyForm();
-  else { _pfAgentOptions(); _pfPremiumSync(); onPolicyStatusChange(); }
+  else { _pfAgentOptions(); _pfPremiumSync(); onPolicyStatusChange(); renderFormFiles(); }   /* renderFormFiles: ข้อความใต้หัวข้อไฟล์แนบ + ปุ่มถ่ายรูป (มือถือ) */
 }
 
 function toggleRiderSection() {
@@ -4718,6 +4772,9 @@ function populatePolicyForm(p) {
   pendingEndorsements = Array.isArray(p.endorsements) ? [...p.endorsements] : [];
   renderPendingEndorseList();
 
+  // 5b) ไฟล์แนบที่กรมธรรม์มีอยู่ (แก้ไข) — ไฟล์ที่เลือกเพิ่ม/ลบในฟอร์มมีผลเมื่อกดบันทึก
+  _pfFilesReset(p);
+
   // 6) Refresh money formats
   if (window.refreshAllMoneyInputs) refreshAllMoneyInputs();
 }
@@ -4800,6 +4857,12 @@ function addPolicy() {
   const riderDisabilityEnd     = document.getElementById('p-rider-disability-end').value;
 
   const cid = currentClientId;
+  /* ไฟล์แนบ: ไฟล์ที่เลือกเพิ่มในฟอร์ม (ตัวไฟล์อยู่ในเครื่องแล้ว) + ไฟล์เดิมที่สั่งลบ — มีผลพร้อมการบันทึกนี้ */
+  const fileSession = _pfFiles || (_pfFiles = { all: [], keep: [], add: [], drop: [] });
+  const filesAdd = fileSession.add.slice();
+  const filesDropIds = {};
+  fileSession.drop.forEach(f => { filesDropIds[f.id] = 1; });
+  let savedOk = false, filesDropped = [];
   updateCurrentUser(u => {
     const client = u.data.clients.find(c => c.id === cid);
     if (!client) return;
@@ -4893,6 +4956,10 @@ function addPolicy() {
     if (editingPolicyIndex !== null && client.policies && client.policies[editingPolicyIndex]) {
       // ─── UPDATE existing policy ───
       const existing = client.policies[editingPolicyIndex];
+      /* ไฟล์แนบ = ที่บันทึกอยู่ตอนนี้ (ไม่ใช่ตอนเปิดฟอร์ม — กันไฟล์ที่แนบจากอีกแท็บหาย) − ที่สั่งลบ + ที่เลือกเพิ่ม */
+      const curFiles = window.PolicyFiles ? PolicyFiles.list(existing) : (existing.files || []);
+      filesDropped = curFiles.filter(f => filesDropIds[f.id]);
+      const nextFiles = curFiles.filter(f => !filesDropIds[f.id]).concat(filesAdd);
       // Preserve metadata from original (addedAt, id, etc.)
       client.policies[editingPolicyIndex] = {
         ...existing,
@@ -4902,8 +4969,10 @@ function addPolicy() {
         annuity:    type === 'บำนาญ'      ? policyData.annuity    : undefined,
         unitLinked: type === 'Unit Linked' ? policyData.unitLinked : undefined,
         pa:         type === 'PA'         ? policyData.pa         : undefined,
+        files:      nextFiles.length ? nextFiles : undefined,
         updatedAt:  new Date().toISOString(),
       };
+      savedOk = true;
       if (u.data.activities) {
         u.data.activities.push({ icon:'✏️', title:'แก้ไขกรมธรรม์ '+name+' ('+client.firstName+')', time:'วันนี้ เวลา '+new Date().toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'}) });
       }
@@ -4912,13 +4981,21 @@ function addPolicy() {
       if (!client.policies) client.policies = [];
       client.policies.push({
         ...policyData,
+        ...(filesAdd.length ? { files: filesAdd } : {}),
         addedAt: new Date().toISOString()
       });
+      savedOk = true;
       if (u.data.activities) {
         u.data.activities.push({ icon:'📊', title:'เพิ่มกรมธรรม์ '+name+' ('+client.firstName+')', time:'วันนี้ เวลา '+new Date().toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'}) });
       }
     }
   });
+  /* บันทึกแล้ว: ไฟล์ที่เพิ่มเป็นของกรมธรรม์แล้ว (ไม่ให้การปิดฟอร์มลบทิ้ง) · ไฟล์ที่สั่งลบ → ลบตัวไฟล์จริง */
+  if (savedOk && window.PolicyFiles) {
+    PolicyFiles.release(filesAdd.map(f => f.id));
+    fileSession.add = [];
+    if (filesDropped.length) PolicyFiles.discard(filesDropped);
+  }
   toggleForm();
   render();
 }
@@ -4929,6 +5006,8 @@ function deletePolicy(i) {
   /* ใช้ ID แทน index — กัน race ถ้าเปิด 2 tab แล้วลบใน tab 1 ก่อน */
   const cur = (getCurrentUser().data.clients || []).find(c => c.id === cid);
   const targetId = cur && cur.policies && cur.policies[i] && cur.policies[i].id;
+  /* ไฟล์แนบของกรมธรรม์ที่ลบ — ลบตัวไฟล์ตามหลังการลบรายการ (ไฟล์ที่ยังมีกรมธรรม์อื่นอ้างถึงจะไม่ถูกลบ) */
+  const files = window.PolicyFiles && cur && cur.policies ? PolicyFiles.list(cur.policies[i]) : [];
   updateCurrentUser(u => {
     const client = u.data.clients.find(c => c.id === cid);
     if (!client || !client.policies) return;
@@ -4939,6 +5018,7 @@ function deletePolicy(i) {
       client.policies.splice(i, 1);
     }
   });
+  if (files.length) PolicyFiles.discard(files);
   render();
 }
 
@@ -4990,11 +5070,15 @@ function clearPolicyForm() {
   const scanCard = document.getElementById('pf-scan-card');
   if (scanCard) { scanCard.style.display = 'none'; scanCard.innerHTML = ''; }
   _scanThumb = '';
+  _scanFile = null;
+  // ไฟล์แนบที่เลือกไว้แต่ยังไม่ได้บันทึก → ลบทิ้ง (ไฟล์ที่บันทึกไปกับกรมธรรม์แล้วไม่อยู่ในรายการนี้)
+  _pfFilesReset(null);
 }
 
 /* ════════════════════════════════════════════════════
    เพิ่มกรมธรรม์จากรูป — เลือกรูป → อ่านข้อความ (policy-scan.js) → เปิดฟอร์มเพิ่มพร้อมค่าที่อ่านได้
-   ไม่บันทึกอัตโนมัติ: ผู้ใช้ตรวจแล้วกด "บันทึก" เอง (addPolicy เดิม) · แอปไม่เก็บรูปไว้
+   ไม่บันทึกอัตโนมัติ: ผู้ใช้ตรวจแล้วกด "บันทึก" เอง (addPolicy เดิม)
+   รูปที่อ่าน: แนบเป็นไฟล์แนบของกรมธรรม์เมื่อบันทึก (policy-files.js) — ติ๊กออกในการ์ดผลการอ่านได้ ถ้าติ๊กออก แอปไม่เก็บรูปไว้
 ══════════════════════════════════════════════════════ */
 /* ใช้ var + function (hoist) — clearPolicyForm() ด้านบนอ้าง _scanThumb และอาจถูกเรียกก่อนสคริปต์วิ่งมาถึงบรรทัดนี้ (กัน TDZ) */
 var _scan = null;        /* รูปที่เลือกอยู่ { img, quarter (หมุนกี่ครั้ง × 90°), busy } */
@@ -5071,7 +5155,7 @@ function _scanShowPreview() {
   document.getElementById('scan-preview-img').src = PolicyScan.drawScaled(_scan.img, 900, _scan.quarter).toDataURL('image/jpeg', 0.8);
   const g = PolicyScan.googleAvailable();
   document.getElementById('scan-read-google').style.display = g ? '' : 'none';
-  document.getElementById('scan-note').textContent = 'อ่านในเครื่องนี้ รูปไม่ถูกส่งออกไปที่ใด · ครั้งแรกโหลดตัวอ่านประมาณ 5 MB' +
+  document.getElementById('scan-note').textContent = 'อ่านในเครื่องนี้ ไม่ส่งรูปออกไปอ่านที่อื่น · ครั้งแรกโหลดตัวอ่านประมาณ 5 MB' +
     (g ? ' · “อ่านด้วย Google” แม่นกว่ากับรูปที่ไม่ชัด โดยส่งรูปไปอ่านในบัญชี Google ของคุณเอง แล้วลบไฟล์ทันที' : '');
   _scanError('scan-error', '');
   _scanProgress('', 0);
@@ -5107,24 +5191,62 @@ function scanRead(engine) {
     const thumb = PolicyScan.drawScaled(scan.img, 1400, scan.quarter).toDataURL('image/jpeg', 0.8);
     _scanBusy(false);
     closeScanModal();
-    openFormFromScan(res, thumb);
+    /* รูปที่อ่าน (หมุนตามที่ผู้ใช้หมุน · ด้านยาวไม่เกิน 2,400 จุด) — แนบเป็นไฟล์แนบของกรมธรรม์ได้ */
+    let full = null;
+    try { full = window.PolicyFiles ? PolicyScan.drawScaled(scan.img, PolicyFiles.IMG_MAX_EDGE, scan.quarter) : null; } catch (e) { full = null; }
+    openFormFromScan(res, thumb, full);
   }).catch(e => {
     _scanBusy(false);
     _scanProgress('', 0);
     _scanError('scan-error', (e && e.message) || 'อ่านรูปไม่สำเร็จ — ลองใหม่อีกครั้ง');
   });
 }
-/* เปิดฟอร์ม "เพิ่มกรมธรรม์" ในโหมดเพิ่มใหม่ พร้อมค่าที่อ่านได้ + การ์ดบอกสิ่งที่ต้องตรวจ */
-function openFormFromScan(res, thumb) {
+/* เปิดฟอร์ม "เพิ่มกรมธรรม์" ในโหมดเพิ่มใหม่ พร้อมค่าที่อ่านได้ + การ์ดบอกสิ่งที่ต้องตรวจ
+   full = canvas ของรูปที่อ่าน (ไม่ส่ง = ไม่มีตัวเลือกแนบรูป) → แนบเป็นไฟล์แนบของกรมธรรม์ (ติ๊กออกได้ในการ์ด) */
+function openFormFromScan(res, thumb, full) {
   const f = document.getElementById('add-form');
   clearPolicyForm();
   f.classList.add('open');
   populatePolicyForm(res.policy);
-  _renderScanCard(res, thumb);
+  _renderScanCard(res, thumb, !!(full && window.PolicyFiles));
   const modal = f.querySelector('.pf-modal');
   if (modal) modal.scrollTop = 0;
+  if (full && window.PolicyFiles) return _scanKeepImage(full);
+  return Promise.resolve(null);
 }
-function _renderScanCard(res, thumb) {
+/* เก็บรูปที่อ่านไว้ในหน่วยความจำ (จนปิดฟอร์ม) แล้วแนบเป็นไฟล์แนบที่รอบันทึก */
+function _scanKeepImage(canvas) {
+  const session = _pfFiles;
+  return PolicyFiles.canvasBlob(canvas).then(blob => {
+    if (!blob || _pfFiles !== session) return null;          /* ฟอร์มถูกปิดระหว่างรอ */
+    const d = new Date(), z = n => String(n).padStart(2, '0');
+    _scanFile = { blob: blob, name: 'รูปกรมธรรม์ ' + d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + '.jpg', id: '' };
+    return scanAttachToggle(true);
+  });
+}
+/* ติ๊ก/เลิกติ๊ก "แนบรูปนี้กับกรมธรรม์" ในการ์ดผลการอ่าน */
+function scanAttachToggle(on) {
+  const sf = _scanFile, session = _pfFiles;
+  const box = document.getElementById('pf-scan-attach-box');
+  if (!sf || !window.PolicyFiles) return Promise.resolve(null);
+  if (!on) {
+    if (sf.id) { const id = sf.id; sf.id = ''; removeFormFile(id); }
+    if (box) box.checked = false;
+    return Promise.resolve(null);
+  }
+  if (sf.id || sf.busy) return Promise.resolve(null);
+  sf.busy = true;
+  return PolicyFiles.takeImageBlob(sf.blob, sf.name, { existing: session.keep.concat(session.add), pending: true }).then(r => {
+    sf.busy = false;
+    if (_pfFiles !== session || _scanFile !== sf) { PolicyFiles.discard(r.added, { remote: false }); return null; }
+    /* ผู้ใช้เลิกติ๊กระหว่างรอ → ไม่แนบ */
+    if (box && !box.checked) { PolicyFiles.discard(r.added, { remote: false }); return null; }
+    if (r.added.length) { sf.id = r.added[0].id; session.add = session.add.concat(r.added); renderFormFiles(); }
+    else { if (box) box.checked = false; showToast('แนบรูปนี้ไม่สำเร็จ: ' + ((r.rejected[0] && r.rejected[0].reason) || '')); }
+    return r.added[0] || null;
+  });
+}
+function _renderScanCard(res, thumb, canAttach) {
   const card = document.getElementById('pf-scan-card');
   const D = PolicyScan.fmtThaiDate, x = res.extra || {};
   const li = arr => arr.map(t => '<li>' + _scanEsc(t) + '</li>').join('');
@@ -5144,7 +5266,9 @@ function _renderScanCard(res, thumb) {
           '<small>ช่อง “วันที่ชำระเบี้ยครั้งสุดท้าย” ยังไม่ได้เติม — กรอกเอง' + (x.lastPremium ? ' หรือกด “ใส่ในฟอร์ม”' : '') + '</small></div>' : '') +
         '<details><summary>ข้อความทั้งหมดที่อ่านได้</summary><pre>' + _scanEsc(res.text) + '</pre></details>' +
       '</div>' +
-    '</div>';
+    '</div>' +
+    (canAttach ? '<label class="pf-scan-attach"><input type="checkbox" id="pf-scan-attach-box" checked onchange="scanAttachToggle(this.checked)">' +
+      '<span>แนบรูปนี้กับกรมธรรม์<small>เก็บเป็นไฟล์แนบเมื่อกดบันทึก — อยู่ในเครื่องนี้ และสำรองใน Google Drive ของคุณเมื่อเชื่อมต่อ · ไม่ต้องการเก็บรูป ให้เอาเครื่องหมายออก</small></span></label>' : '');
   card.style.display = '';
   _scanThumb = thumb;
 }
@@ -5155,6 +5279,190 @@ function scanZoom() {
 }
 function scanUseEndDate(iso) {
   if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) setVal('p-end', iso);
+}
+
+/* ════════════════════════════════════════════════════
+   ไฟล์แนบของกรมธรรม์ (policy-files.js) — รูป/PDF เก็บในเครื่อง (IndexedDB) · สำรองขึ้น Google Drive ของตัวแทนโดย drive-sync.js
+   ในข้อมูลกรมธรรม์เก็บแค่รายการ policy.files = [{ id, name, type, size, at }]
+   · หน้าต่างรายละเอียด: แนบ/ลบแล้วบันทึกทันที
+   · ฟอร์มเพิ่ม/แก้ไข: ไฟล์ที่เลือกเพิ่ม/สั่งลบมีผลเมื่อกด "บันทึก" (ปิดฟอร์มโดยไม่บันทึก = ไม่มีอะไรเปลี่ยน)
+══════════════════════════════════════════════════════ */
+/* var + function (hoist) — clearPolicyForm() อาจถูกเรียกก่อนสคริปต์วิ่งมาถึงบรรทัดนี้ (กัน TDZ) */
+var _pfFiles = { all: [], keep: [], add: [], drop: [] };   /* ฟอร์ม: all = ไฟล์เดิมของกรมธรรม์ตามลำดับ · keep = ที่ยังเก็บ · add = เลือกเพิ่ม (ยังไม่บันทึก) · drop = ไฟล์เดิมที่สั่งลบ */
+var _scanFile = null;                             /* รูปจาก "เพิ่มจากรูป" { blob, name, id (เมื่อแนบอยู่) } — อยู่ในหน่วยความจำจนปิดฟอร์ม */
+
+function _pfTouch() { return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); }
+/* ตัวบ่งชี้ว่ากรมธรรม์ที่ตำแหน่งเดิมยังเป็นฉบับเดิม (กรมธรรม์ที่กรอกจากฟอร์มไม่มี id) */
+function _policyKey(p) { return p ? String(p.id || [p.addedAt || '', p.number || '', p.name || '', p.company || ''].join('|')) : ''; }
+function _policyAt(i) { const c = getCurrentClient(); return (c && (c.policies || [])[i]) || null; }
+function _pfFilesBusy(prefix, on) {
+  [prefix + '-add', prefix + '-camera'].forEach(id => { const b = document.getElementById(id); if (b) b.disabled = !!on; });
+  const a = document.getElementById(prefix + '-add');
+  if (a) a.textContent = on ? 'กำลังแนบ…' : '+ แนบไฟล์';
+}
+function _pfFilesReady() {
+  if (window.PolicyFiles && window.IMG) return true;
+  showToast('ส่วนไฟล์แนบยังโหลดไม่เสร็จ — ลองใหม่อีกครั้ง');
+  return false;
+}
+
+/* ── ฟอร์มเพิ่ม/แก้ไข ── */
+function _pfFilesReset(p) {
+  const old = _pfFiles;
+  /* ไฟล์ที่เลือกไว้แต่ยังไม่ได้บันทึก → ลบทิ้ง (ยังไม่เคยขึ้น Drive) */
+  if (old && old.add && old.add.length && window.PolicyFiles) PolicyFiles.discard(old.add, { remote: false });
+  const all = (p && window.PolicyFiles) ? PolicyFiles.list(p) : [];
+  _pfFiles = { all: all, keep: all.slice(), add: [], drop: [] };
+  renderFormFiles();
+}
+function renderFormFiles() {
+  const sec = document.getElementById('pf-files-section');
+  if (!sec) return;
+  if (!window.PolicyFiles) { sec.style.display = 'none'; return; }
+  sec.style.display = '';
+  const s = _pfFiles, files = s.keep.concat(s.add);
+  const saveWord = editingPolicyIndex !== null ? 'อัปเดต' : 'บันทึก';
+  document.getElementById('p-files-count').textContent = files.length ? '(' + files.length + ')' : '';
+  document.getElementById('p-files-camera').style.display = _pfTouch() ? '' : 'none';
+  document.getElementById('p-files-hint').textContent = 'ไฟล์ที่เลือกจะแนบเมื่อกด “' + saveWord + '” · ' + PolicyFiles.HINT;
+  let note = null;
+  if (s.drop.length) {
+    note = document.createElement('p');
+    note.className = 'pf-files-drop';
+    note.appendChild(document.createTextNode('จะลบ ' + s.drop.length + ' ไฟล์เมื่อกด “' + saveWord + '”'));
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = 'ไม่ลบแล้ว';
+    b.onclick = () => { _pfFiles.keep = _pfFiles.all.slice(); _pfFiles.drop = []; renderFormFiles(); };   /* คืนครบตามลำดับเดิม */
+    note.appendChild(b);
+  }
+  PolicyFiles.renderList(document.getElementById('p-files-list'), files, { onRemove: f => removeFormFile(f.id), note: note, hint: false });
+}
+async function onFormFilesPicked(inp) {
+  const picked = Array.from(inp.files || []);
+  inp.value = '';
+  if (!picked.length || !_pfFilesReady()) return;
+  const session = _pfFiles;
+  _pfFilesBusy('p-files', true);
+  let res;
+  try { res = await PolicyFiles.take(picked, { existing: session.keep.concat(session.add), pending: true }); }
+  catch (e) { res = { added: [], rejected: [{ name: 'ไฟล์ที่เลือก', reason: 'แนบไม่สำเร็จ' }], resized: 0 }; }
+  _pfFilesBusy('p-files', false);
+  if (_pfFiles !== session) { PolicyFiles.discard(res.added, { remote: false }); return; }   /* ฟอร์มถูกปิดระหว่างรอ */
+  session.add = session.add.concat(res.added);
+  renderFormFiles();
+  if (res.rejected.length) showToast(PolicyFiles.resultText(res, 'เลือกไว้'));
+}
+/* ลบในฟอร์ม: ไฟล์ที่เพิ่งเลือก = เอาออกทันที · ไฟล์เดิมของกรมธรรม์ = ลบจริงเมื่อกดบันทึก (กด "ไม่ลบแล้ว" ได้) */
+function removeFormFile(id) {
+  const s = _pfFiles;
+  const a = s.add.find(f => f.id === id);
+  if (a) {
+    s.add = s.add.filter(f => f.id !== id);
+    PolicyFiles.discard([a], { remote: false });
+    if (_scanFile && _scanFile.id === id) {
+      _scanFile.id = '';
+      const box = document.getElementById('pf-scan-attach-box');
+      if (box) box.checked = false;
+    }
+  } else {
+    const k = s.keep.find(f => f.id === id);
+    if (k) { s.keep = s.keep.filter(f => f.id !== id); s.drop = s.drop.concat([k]); }
+  }
+  renderFormFiles();
+}
+
+/* ── หน้าต่างรายละเอียดกรมธรรม์ ── */
+function renderPolicyFiles(i) {
+  const sec = document.getElementById('md-files-section');
+  if (!sec) return;
+  const old = document.getElementById('md-files-badge');
+  if (old) old.remove();
+  if (!window.PolicyFiles) { sec.style.display = 'none'; return; }
+  sec.style.display = '';
+  const files = PolicyFiles.list(_policyAt(i));
+  document.getElementById('md-files-count').textContent = files.length ? '(' + files.length + ')' : '';
+  document.getElementById('md-files-camera').style.display = _pfTouch() ? '' : 'none';
+  PolicyFiles.renderList(document.getElementById('md-files-list'), files, {
+    empty: 'ยังไม่มีไฟล์แนบ — กด “+ แนบไฟล์” เพื่อเก็บรูปหรือ PDF ของกรมธรรม์ฉบับนี้',
+    onRemove: f => removePolicyFile(i, f.id),
+  });
+  /* ป้ายบนหัวหน้าต่าง — กดแล้วเลื่อนไปที่หัวข้อไฟล์แนบ (อยู่ล่างสุด) */
+  const bd = document.getElementById('md-badges');
+  if (files.length && bd) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.id = 'md-files-badge';
+    b.className = 'detail-badge gray';
+    b.style.cssText = 'border:0;cursor:pointer;font-family:inherit;';
+    b.textContent = '📁 ไฟล์แนบ ' + files.length;
+    b.title = 'ไปที่หัวข้อไฟล์แนบ';
+    b.onclick = () => sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    bd.appendChild(b);
+  }
+}
+function _policyFilesRefresh(cid, idx) {
+  if (currentClientId !== cid) return;
+  const c = getCurrentClient();
+  if (c) renderTable(c.policies || []);        /* ตัวบอกจำนวนไฟล์ในตารางสรุป */
+  if (currentPolicyIdx === idx && document.getElementById('detail-modal').classList.contains('open')) renderPolicyFiles(idx);
+}
+async function onPolicyFilesPicked(inp) {
+  const picked = Array.from(inp.files || []);
+  inp.value = '';
+  if (!picked.length || !_pfFilesReady()) return;
+  const cid = currentClientId, idx = currentPolicyIdx;
+  const p0 = _policyAt(idx);
+  if (!p0) return;
+  const key = _policyKey(p0);
+  _pfFilesBusy('md-files', true);
+  let res;
+  try { res = await PolicyFiles.take(picked, { existing: PolicyFiles.list(p0), pending: true }); }
+  catch (e) { res = { added: [], rejected: [{ name: 'ไฟล์ที่เลือก', reason: 'แนบไม่สำเร็จ' }], resized: 0 }; }
+  _pfFilesBusy('md-files', false);
+  let saved = [];
+  if (res.added.length) {
+    updateCurrentUser(u => {
+      const c = (u.data.clients || []).find(c => c.id === cid);
+      const p = c && (c.policies || [])[idx];
+      if (!p || _policyKey(p) !== key) return;           /* กรมธรรม์ถูกลบ/เลื่อนตำแหน่งระหว่างรอ (อีกแท็บ) */
+      const cur = PolicyFiles.list(p);
+      saved = res.added.slice(0, Math.max(0, PolicyFiles.MAX_FILES - cur.length));
+      if (!saved.length) return;
+      p.files = cur.concat(saved);
+      p.updatedAt = new Date().toISOString();
+    });
+    PolicyFiles.release(saved.map(f => f.id));
+    const lost = res.added.filter(f => saved.indexOf(f) === -1);
+    if (lost.length) {
+      PolicyFiles.discard(lost, { remote: false });
+      lost.forEach(f => res.rejected.push({ name: f.name, code: 'gone', reason: saved.length ? PolicyFiles.REASONS.limit : 'ไม่พบกรมธรรม์ฉบับนี้แล้ว' }));
+      res.added = saved;
+    }
+  }
+  const msg = PolicyFiles.resultText(res);
+  if (msg) showToast(msg);
+  _policyFilesRefresh(cid, idx);
+}
+function removePolicyFile(i, fileId) {
+  if (!window.PolicyFiles) return;
+  const cid = currentClientId, p0 = _policyAt(i);
+  const f = p0 && PolicyFiles.list(p0).find(x => x.id === fileId);
+  if (!f) return;
+  if (!confirm('ลบไฟล์แนบ “' + f.name + '” ใช่ไหม?\n\nลบจากเครื่องนี้ และจาก Google Drive ของคุณในการซิงก์ครั้งถัดไป — กู้คืนไม่ได้')) return;
+  const key = _policyKey(p0);
+  let done = false;
+  updateCurrentUser(u => {
+    const c = (u.data.clients || []).find(c => c.id === cid);
+    const p = c && (c.policies || [])[i];
+    if (!p || _policyKey(p) !== key) return;
+    const left = PolicyFiles.list(p).filter(x => x.id !== fileId);
+    if (left.length) p.files = left; else delete p.files;
+    p.updatedAt = new Date().toISOString();
+    done = true;
+  });
+  if (done) PolicyFiles.discard([f]);
+  _policyFilesRefresh(cid, i);
 }
 
 // ─── PENDING ENDORSEMENTS (add-policy form) ───
@@ -5523,9 +5831,13 @@ function confirmDeleteClient(cid) {
   const fullName = client.firstName + ' ' + client.lastName;
   if (!confirm(`ยืนยันลบลูกค้า "${fullName}" และกรมธรรม์ทั้งหมด ${(client.policies||[]).length} ฉบับ?\n\nการกระทำนี้ไม่สามารถย้อนกลับได้`)) return;
 
+  /* ไฟล์แนบของกรมธรรม์ของลูกค้านี้ — ลบตัวไฟล์ตามหลังการลบข้อมูล (ออกจากเครื่องนี้ และเข้าคิวลบจาก Google Drive) */
+  const files = [];
+  if (window.PolicyFiles) (client.policies || []).forEach(p => PolicyFiles.list(p).forEach(f => files.push(f)));
   updateCurrentUser(u => {
     u.data.clients = u.data.clients.filter(c => c.id !== cid);
   });
+  if (files.length) PolicyFiles.discard(files);
 
   closeClientModal();
   showList();

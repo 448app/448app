@@ -1205,6 +1205,10 @@ async function exportData() {
   // รวม: planner images, รูปลูกค้า (client.photo), รูปตัวแทน (profile.photo)
   // ถ้าไม่รวม รูปจะหายตอน restore บนเครื่องใหม่ (เก็บแค่ id ที่ชี้ไป IDB ว่าง)
   let imageMap = {};
+  /* ไฟล์แนบของกรมธรรม์ (policy.files — policy-files.js): รวมในไฟล์สำรองได้ถึงราว 40 MB (เพดานที่ตั้งไว้ กันไฟล์สำรองใหญ่จนเบราว์เซอร์ โดยเฉพาะมือถือ สร้างหรืออ่านกลับไม่ไหว)
+     ที่เกิน หรือที่ไม่ได้อยู่ในเครื่องนี้ ไม่ถูกรวม — รายการยังอยู่ในข้อมูล ตัวไฟล์สำรองผ่าน Google Drive */
+  const FILE_BUDGET = 40 * 1024 * 1024;
+  const fileIds = [];
   try {
     if (window.IMG) {
       const ids = [];
@@ -1217,9 +1221,19 @@ async function exportData() {
           });
         });
       });
+      let fileBytes = 0;
+      (user.data.clients || []).forEach(c => (c.policies || []).forEach(p => (Array.isArray(p && p.files) ? p.files : []).forEach(f => {
+        if (!f || !window.IMG.isRef(f.id) || fileIds.indexOf(f.id) !== -1) return;
+        fileIds.push(f.id);
+        const size = Math.max(0, Number(f.size) || 0);
+        if (fileBytes + size > FILE_BUDGET) return;
+        fileBytes += size;
+        if (ids.indexOf(f.id) === -1) ids.push(f.id);
+      })));
       if (ids.length) imageMap = await window.IMG.exportMap(ids);
     }
   } catch (e) { /* รูปรวมไม่ได้ → export ต่อ (รูปเก่า inline ยังอยู่ใน data) */ }
+  const filesLeftOut = fileIds.filter(id => !imageMap[id]).length;
 
   const payload = {
     exportedAt : new Date().toISOString(),
@@ -1260,7 +1274,10 @@ async function exportData() {
   const lbl = document.getElementById('backup-last-label');
   if (lbl) lbl.textContent = '✅ Export ล่าสุด: ' + new Date().toLocaleString('th-TH-u-ca-gregory', { dateStyle:'medium', timeStyle:'short' });
 
-  showToast('📥 Export สำเร็จ — ไฟล์ ' + filename + ' ถูกดาวน์โหลดแล้ว', 'success');
+  /* ไฟล์แนบที่ไม่ได้อยู่ในไฟล์สำรอง — บอกให้รู้ (ข้อความค้างที่ป้ายใต้ปุ่มด้วย เพราะ toast หายเร็ว) */
+  const leftNote = filesLeftOut ? ' · ไฟล์แนบกรมธรรม์ ' + filesLeftOut + ' จาก ' + fileIds.length + ' ไฟล์ไม่ได้รวมในไฟล์นี้ (สำรองผ่าน Google Drive)' : '';
+  if (lbl && leftNote) lbl.textContent += leftNote;
+  showToast('📥 Export สำเร็จ — ไฟล์ ' + filename + ' ถูกดาวน์โหลดแล้ว' + leftNote, 'success');
   logActivity('💾', 'Export ข้อมูลสำรอง (' + (user.data.clients || []).length + ' ลูกค้า)');
 }
 

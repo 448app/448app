@@ -5,6 +5,10 @@
    ไฟล์       448app-<uid>.json = ข้อมูลของผู้ใช้คนนั้น (user / profile / data) รูปแบบเดียวกับไฟล์ Export
               + syncMeta { rev, stamps: {ลูกค้า: เวลาแก้ล่าสุด}, deleted: {ลูกค้า: เวลาลบ} } สำหรับรวมรายลูกค้า
               รูปภาพ (client.photo / profile.photo / รูปใน planner) = ไฟล์แยก ชื่อเดียวกับ id ใน IndexedDB (img_…)
+              ไฟล์แนบของกรมธรรม์ (policy.files[].id — policy-files.js) = ไฟล์แยกแบบเดียวกับรูป แต่
+                · เครื่องอื่นไม่โหลดลงมาเอง โหลดเมื่อผู้ใช้กดเปิดไฟล์ (fetchFile) — ไฟล์แนบใหญ่และมีมากกว่ารูปลูกค้า
+                · ผู้ใช้ลบไฟล์แนบ → เข้าคิว (trashFile) แล้วลบจาก Drive ในการซิงก์ครั้งถัดไป
+                · รับข้อมูลจาก Drive แล้วไฟล์แนบใดไม่มีใครในเครื่องอ้างถึงอีก (ถูกลบจากเครื่องอื่น) → ลบสำเนาในเครื่องนี้
    ทำงานอย่างไร
      • ทุกครั้งที่ aia_users ถูกเขียน → ติด "มีงานค้าง" + บันทึกเวลาแก้รายลูกค้า (เทียบ hash) → ส่งขึ้น Drive หลังหยุดแก้ 6 วินาที
      • ตอนเปิดหน้า/ทุก 3 นาที/กลับมาเปิดแท็บ เทียบเลขรุ่น (rev) บน Drive กับรุ่นที่เครื่องนี้ซิงก์ล่าสุด
@@ -301,6 +305,15 @@
     },
     uploadBlob: (name, blob, props) => uploadAny(null, name, blob, blob.type || 'image/jpeg', props),
     downloadBlob: async id => (await api(`${API}/files/${encodeURIComponent(id)}?alt=media`)).blob(),
+    /* ไฟล์แนบ: หาไฟล์เดียวจากชื่อ (ตอนผู้ใช้กดเปิด) · ลบไฟล์ที่ผู้ใช้ลบแล้ว */
+    findBlob: async name => {
+      const q = encodeURIComponent("name = '" + String(name).replace(/'/g, "\\'") + "' and trashed = false");
+      const r = await api(`${API}/files?spaces=appDataFolder&q=${q}&fields=files(id,name,size)&pageSize=5`);
+      const j = await r.json();
+      const f = (j.files || [])[0];
+      return f ? { id: f.id, size: Number(f.size || 0) } : null;
+    },
+    remove: async id => { await api(`${API}/files/${encodeURIComponent(id)}`, { method: 'DELETE' }); },
   };
   let transport = realTransport;
 
@@ -325,6 +338,9 @@
     if (code === 'gis_access_denied') return 'ไม่ได้อนุญาตให้เข้าถึง Drive';
     if (code === 'gis_load_failed') return 'โหลดสคริปต์ของ Google ไม่ได้ (ไม่มีเน็ต?)';
     if (code === 'bad_payload') return 'ไฟล์บน Drive ไม่ใช่รูปแบบของแอปนี้';
+    if (code === 'not_on_drive') return 'ไม่พบไฟล์นี้ใน Google Drive — อาจยังไม่ได้ส่งขึ้นจากเครื่องที่แนบ (เปิดแอปในเครื่องนั้นแล้วกดเชื่อมต่อ Drive)';
+    if (code === 'disabled') return 'แอปนี้ยังไม่ได้เปิดการสำรองกับ Google Drive';
+    if (code === 'no_store') return 'เบราว์เซอร์นี้เก็บไฟล์ในเครื่องไม่ได้';
     if (/^(http|upload)_/.test(code)) return 'Drive ตอบกลับ ' + code.replace(/^\w+_/, '') + (detail ? ' · ' + detail.slice(0, 120) : '');
     if (e && e.message && /fetch|network/i.test(e.message)) return 'ติดต่อ Google Drive ไม่ได้ (ตรวจอินเทอร์เน็ต)';
     return (e && (e.message || String(e))) || 'ไม่ทราบสาเหตุ';
@@ -396,6 +412,7 @@
   }
   async function doDownload(remote, remoteRev, opts) {
     const payload = await fetchRemotePayload(remote);
+    const filesBefore = collectFileRefs(currentUser());
     applyPayload(payload);
     const meta = payload.syncMeta || {};
     markSeen(meta.stamps || {}, meta.deleted || {});
@@ -403,6 +420,7 @@
     st.fileId = remote.id; st.baseRev = remoteRev; st.baseAt = (remote.props && remote.props.at) || remote.modifiedTime || null;
     st.lastSyncAt = nowIso(); st.lastChangeAt = meta.lastChangeAt || st.lastChangeAt;
     saveState(st);
+    await dropLocalFiles(filesBefore);     /* หลังบันทึกสถานะครบแล้ว — ไม่มีช่วงรอคั่นระหว่างทับข้อมูลกับ markSeen */
     const n = clientCount(currentUser());
     if (!opts || opts.reload !== false) {
       sessionStorage.setItem(MSG_KEY, '☁️ โหลดข้อมูลล่าสุดจาก Google Drive แล้ว (' + n + ' ลูกค้า)');
@@ -416,9 +434,11 @@
     const payload = await fetchRemotePayload(remote);
     const st = loadState();
     const m = mergeData({ u: currentUser(), stamps: st.stamps, deleted: st.deleted, lastChangeAt: st.lastChangeAt }, payload);
+    const filesBefore = collectFileRefs(currentUser());
     applyPayload({ data: m.data, profile: m.profile, user: m.user });
     markSeen(m.stamps, m.deleted);
     const st2 = loadState(); st2.fileId = remote.id; st2.baseRev = remoteRev; st2.dirtySince = nowIso(); st2.dirtySeq = 1; saveState(st2);
+    await dropLocalFiles(filesBefore);
     const r = await doUpload(remote, remoteRev);
     const s = m.stats;
     const summary = [s.fromRemote ? 'อัปเดตจากเครื่องอื่น ' + s.fromRemote : '', s.added ? 'เพิ่ม ' + s.added : '', s.removed ? 'ลบ ' + s.removed : '', s.fromLocal ? 'ของเครื่องนี้ ' + s.fromLocal : ''].filter(Boolean).join(' · ');
@@ -438,49 +458,124 @@
     setTimeout(() => location.reload(), 150);
   }
 
-  /* ═══════════════ รูปภาพ (ไฟล์แยกใน appDataFolder ชื่อ = id ใน IndexedDB) ═══════════════ */
-  function collectRefs(u) {
+  /* ═══════════════ รูปภาพและไฟล์แนบ (ไฟล์แยกใน appDataFolder ชื่อ = id ใน IndexedDB) ═══════════════ */
+  const isImgRef = s => typeof s === 'string' && s.indexOf('img_') === 0;
+  /* ไฟล์แนบของกรมธรรม์ (policy.files[].id) */
+  function collectFileRefs(u) {
     const out = new Set();
-    const isRef = s => typeof s === 'string' && s.indexOf('img_') === 0;
-    if (!u) return out;
-    if (u.profile && isRef(u.profile.photo)) out.add(u.profile.photo);
-    ((u.data && u.data.clients) || []).forEach(c => {
-      if (isRef(c.photo)) out.add(c.photo);
-      (c.planTemplates || []).forEach(p => (Array.isArray(p.images) ? p.images : []).forEach(r => { if (isRef(r)) out.add(r); }));
-    });
+    ((u && u.data && u.data.clients) || []).forEach(c => ((c && c.policies) || []).forEach(p =>
+      (Array.isArray(p && p.files) ? p.files : []).forEach(f => { if (f && isImgRef(f.id)) out.add(f.id); })));
     return out;
   }
+  function collectRefs(u) {
+    const out = new Set();
+    if (!u) return out;
+    if (u.profile && isImgRef(u.profile.photo)) out.add(u.profile.photo);
+    ((u.data && u.data.clients) || []).forEach(c => {
+      if (isImgRef(c.photo)) out.add(c.photo);
+      (c.planTemplates || []).forEach(p => (Array.isArray(p.images) ? p.images : []).forEach(r => { if (isImgRef(r)) out.add(r); }));
+    });
+    collectFileRefs(u).forEach(r => out.add(r));
+    return out;
+  }
+  const authLost = e => !!(e && (e.code === 'unauthorized' || e.code === 'no_token'));
   async function syncImages() {
     if (CFG.images === false || !window.IMG || !readToken()) return { total: 0, skipped: true };
-    const refs = Array.from(collectRefs(currentUser()));
-    if (!refs.length) return { total: 0 };
+    const u = currentUser();
+    const refs = Array.from(collectRefs(u));
+    const lazy = collectFileRefs(u);                       /* ไฟล์แนบ: ส่งขึ้นเอง แต่ไม่โหลดลงเอง */
+    const queued = (loadState().trash || []).slice();      /* ไฟล์แนบที่ผู้ใช้ลบ รอลบจาก Drive */
+    if (!refs.length && !queued.length) return { total: 0 };
     const idx = await transport.listImages();
+
+    /* ลบจาก Drive ตามคิว — ข้ามไฟล์ที่ข้อมูลกลับมาอ้างถึงอีก (เช่น รวมกับเครื่องอื่นแล้วฝั่งที่ยังมีไฟล์ชนะ) */
+    let removed = 0;
+    if (queued.length) {
+      const keep = [];
+      for (const id of queued) {
+        if (refs.indexOf(id) !== -1 || !idx[id]) continue;
+        if (typeof transport.remove !== 'function') { keep.push(id); continue; }
+        try { await transport.remove(idx[id].id); delete idx[id]; removed++; }
+        catch (e) {
+          if (authLost(e)) throw e;                         /* สิทธิ์หมดอายุ — คิวยังอยู่ครบ ทำต่อรอบหน้า */
+          if (e && e.code === 'http_404') delete idx[id]; else keep.push(id);
+        }
+      }
+      const stq = loadState();
+      stq.trash = (stq.trash || []).filter(id => queued.indexOf(id) === -1).concat(keep);
+      saveState(stq);
+    }
+
     const toUpload = [], toDownload = [];
     for (const r of refs) {
       let have = false;
       try { have = await window.IMG.has(r); } catch (e) {}
       if (have && !idx[r]) toUpload.push(r);
-      else if (!have && idx[r]) toDownload.push(r);
+      else if (!have && idx[r] && !lazy.has(r)) toDownload.push(r);
     }
     const total = Math.min(toUpload.length, IMG_BATCH) + Math.min(toDownload.length, IMG_BATCH);
-    if (!total) { const st = loadState(); st.imgSyncAt = nowIso(); saveState(st); return { total: 0, uploaded: 0, downloaded: 0 }; }
-    let done = 0, uploaded = 0, downloaded = 0;
+    if (!total) { const st = loadState(); st.imgSyncAt = nowIso(); saveState(st); return { total: 0, uploaded: 0, downloaded: 0, removed }; }
+    let done = 0, uploaded = 0, downloaded = 0, failed = 0, failedUp = 0;
     const progress = () => { _imgProgress = { done, total }; renderAll(); };
     progress();
+    /* ไฟล์ใดไฟล์หนึ่งส่ง/โหลดไม่สำเร็จ → ข้ามไปไฟล์ถัดไป (ลองใหม่รอบหน้า) ไม่ให้ไฟล์เดียวขวางทั้งคิว */
     for (const r of toUpload.slice(0, IMG_BATCH)) {
-      const blob = await window.IMG.getBlob(r);
-      if (blob) { await transport.uploadBlob(r, blob, { app: APP_TAG, kind: 'img', uid: uidNow() }); uploaded++; }
+      try {
+        const blob = await window.IMG.getBlob(r);
+        if (blob) { await transport.uploadBlob(r, blob, { app: APP_TAG, kind: lazy.has(r) ? 'file' : 'img', uid: uidNow() }); uploaded++; }
+      } catch (e) { if (authLost(e)) throw e; failed++; failedUp++; }
       done++; progress();
     }
     for (const r of toDownload.slice(0, IMG_BATCH)) {
-      const blob = await transport.downloadBlob(idx[r].id);
-      if (blob) { await window.IMG.putBlob(r, blob); downloaded++; }
+      try {
+        const blob = await transport.downloadBlob(idx[r].id);
+        if (blob) { await window.IMG.putBlob(r, blob); downloaded++; }
+      } catch (e) { if (authLost(e)) throw e; failed++; }
       done++; progress();
     }
     _imgProgress = null;
     const st = loadState(); st.imgSyncAt = nowIso(); saveState(st);
     if (downloaded && typeof window.warmAppImages === 'function') { try { window.warmAppImages(); } catch (e) {} }
-    return { total, uploaded, downloaded, pendingUpload: Math.max(toUpload.length - IMG_BATCH, 0), pendingDownload: Math.max(toDownload.length - IMG_BATCH, 0) };
+    return { total, uploaded, downloaded, removed, failed, failedUpload: failedUp, pendingUpload: Math.max(toUpload.length - IMG_BATCH, 0), pendingDownload: Math.max(toDownload.length - IMG_BATCH, 0) };
+  }
+  /* ผู้ใช้ลบไฟล์แนบ → เข้าคิวลบจาก Drive (ทำจริงใน syncImages รอบถัดไป · เรียกหลังเอารายการออกจากข้อมูลแล้ว) */
+  function trashFile(id) {
+    if (!isImgRef(id) || !uidNow()) return false;
+    const st = loadState();
+    const q = (st.trash || []).filter(x => x !== id);
+    q.push(id);
+    st.trash = q.slice(-500);
+    saveState(st);
+    return true;
+  }
+  /* โหลดไฟล์แนบ 1 ไฟล์จาก Drive มาเก็บในเครื่องนี้ (ผู้ใช้กดเปิดไฟล์ที่แนบจากเครื่องอื่น) · interactive = ขอสิทธิ์ผ่านหน้าต่าง Google ได้ */
+  async function fetchFile(id, opts) {
+    opts = opts || {};
+    if (!isImgRef(id)) throw new DriveError('not_on_drive');
+    if (!window.IMG) throw new DriveError('no_store');
+    if (!CFG.enabled && !opts.force) throw new DriveError('disabled');
+    if (!readToken()) {
+      if (opts.interactive) await requestTokenInteractive();
+      else throw new DriveError('no_token');
+    }
+    const f = typeof transport.findBlob === 'function' ? await transport.findBlob(id) : (await transport.listImages())[id];
+    if (!f) throw new DriveError('not_on_drive');
+    const blob = await transport.downloadBlob(f.id);
+    if (!blob) throw new DriveError('not_on_drive');
+    await window.IMG.putBlob(id, blob);
+    return blob;
+  }
+  /* หลังรับข้อมูลจาก Drive: ไฟล์แนบที่ข้อมูลของผู้ใช้นี้เคยอ้างถึง แต่ตอนนี้ไม่มีผู้ใช้คนใดในเครื่องอ้างถึงแล้ว → ลบสำเนาในเครื่องนี้ */
+  async function dropLocalFiles(before) {
+    if (!window.IMG || !before || !before.size) return 0;
+    const still = new Set();
+    readUsers().forEach(u => collectFileRefs(u).forEach(r => still.add(r)));
+    let n = 0;
+    for (const id of before) {
+      if (still.has(id)) continue;
+      try { await window.IMG.remove(id); n++; } catch (e) {}
+    }
+    return n;
   }
 
   /* sync(opts): reason 'load' | 'change' | 'periodic' | 'visible' | 'connect' | 'manual'
@@ -528,7 +623,11 @@
         try { result.images = await syncImages(); }
         catch (e) { result.images = { error: errorText(e) }; }
       }
-      setStatus('ok', { detail: result.action === 'upload' ? 'ส่งขึ้น Drive แล้ว (รุ่น ' + result.rev + ')' : result.action === 'merge' ? 'รวมข้อมูลแล้ว' : '' });
+      /* ข้อมูลซิงก์แล้ว แต่รูป/ไฟล์แนบบางไฟล์ยังไม่ถึง Drive (ส่งขึ้นไม่สำเร็จ หรือเกินรอบละ 25 ไฟล์) → บอกในชิป ไม่ขึ้นว่าครบ
+         filesWaiting: จำนวนไฟล์ในเครื่องนี้ที่ยังรอส่งขึ้น (ไม่นับไฟล์ที่โหลดลงไม่สำเร็จ — ไฟล์นั้นอยู่บน Drive แล้ว) · -1 = ซิงก์รูป/ไฟล์แนบไม่สำเร็จทั้งรอบ */
+      const im = result.images || {};
+      const filesWaiting = im.error ? -1 : (im.failedUpload || 0) + (im.pendingUpload || 0);
+      setStatus('ok', { detail: result.action === 'upload' ? 'ส่งขึ้น Drive แล้ว (รุ่น ' + result.rev + ')' : result.action === 'merge' ? 'รวมข้อมูลแล้ว' : '', filesWaiting: filesWaiting, filesError: im.error || '' });
       return result;
     } catch (e) {
       setStatus('error', { msg: errorText(e), code: e && e.code });
@@ -571,14 +670,18 @@
     const st = loadState(), s = _status.state;
     if (s === 'off') return null;
     if (s === 'paused') return ['⏸', 'หยุดซิงก์ Drive ไว้ — กดเพื่อเปิด', 'warn'];
-    if (s === 'syncing') return ['☁️', _imgProgress ? 'กำลังซิงก์รูป ' + _imgProgress.done + '/' + _imgProgress.total : 'กำลังซิงก์กับ Google Drive…', ''];
+    if (s === 'syncing') return ['☁️', _imgProgress ? 'กำลังซิงก์รูปและไฟล์แนบ ' + _imgProgress.done + '/' + _imgProgress.total : 'กำลังซิงก์กับ Google Drive…', ''];
     if (s === 'queued') return ['☁️', 'จะส่งขึ้น Drive ในไม่กี่วินาที', ''];
     if (s === 'pending') return ['☁️', 'มีข้อมูลรอส่งขึ้น Drive — กดเพื่อเชื่อมต่อ', 'warn'];
     if (s === 'noauth') return ['☁️', st.lastSyncAt ? 'Drive ซิงก์ล่าสุด ' + fmtWhen(st.lastSyncAt) + ' — กดเพื่อเชื่อมต่อ' : 'เชื่อมต่อ Google Drive เพื่อสำรองข้อมูล', st.lastSyncAt ? '' : 'warn'];
     if (s === 'remoteNewer') return ['⬇', 'มีข้อมูลใหม่บน Drive — กดเพื่อโหลด', 'warn'];
     if (s === 'conflict') return ['⚠', 'ข้อมูลไม่ตรงกับ Drive — กดเพื่อเลือก', 'err'];
     if (s === 'error') return ['⚠', 'Drive: ' + (_status.msg || 'มีปัญหา') + ' — กดดู', 'err'];
-    if (s === 'ok') return ['☁️', 'Drive ซิงก์แล้ว ' + fmtTime(st.lastSyncAt || nowIso()), 'ok'];
+    if (s === 'ok') {
+      const w = _status.filesWaiting || 0;
+      if (w) return ['☁️', 'Drive ซิงก์ข้อมูลแล้ว ' + fmtTime(st.lastSyncAt || nowIso()) + ' · ' + (w > 0 ? 'รูป/ไฟล์แนบ ' + w + ' ไฟล์ยังรอส่งขึ้น' : 'รูป/ไฟล์แนบยังซิงก์ไม่สำเร็จ'), 'warn'];
+      return ['☁️', 'Drive ซิงก์แล้ว ' + fmtTime(st.lastSyncAt || nowIso()), 'ok'];
+    }
     return ['☁️', st.lastSyncAt ? 'Drive ซิงก์ล่าสุด ' + fmtWhen(st.lastSyncAt) : 'Google Drive', ''];
   }
   function injectStyles() {
@@ -674,12 +777,13 @@
       body = `<h3>⏸ หยุดซิงก์ไว้ชั่วคราว</h3><p>ข้อมูลยังบันทึกในเครื่องตามปกติ แต่ไม่ส่งขึ้น Google Drive จนกว่าจะเปิดใหม่</p>`;
       buttons = `<button class="primary" data-act="resume">เปิดซิงก์</button><button data-act="close">ปิด</button>`;
     } else if (s === 'syncing') {
-      body = `<h3>☁️ กำลังซิงก์…</h3><p>${_imgProgress ? 'รูปภาพ ' + _imgProgress.done + '/' + _imgProgress.total : 'กำลังเทียบข้อมูลกับ Google Drive'}</p>`;
+      body = `<h3>☁️ กำลังซิงก์…</h3><p>${_imgProgress ? 'รูปและไฟล์แนบ ' + _imgProgress.done + '/' + _imgProgress.total : 'กำลังเทียบข้อมูลกับ Google Drive'}</p>`;
       buttons = `<button data-act="close">ปิด</button>`;
     } else {
       body = `<h3>☁️ สำรองข้อมูลกับ Google Drive</h3>
-        <p>ข้อมูลลูกค้าและรูปของคุณถูกเก็บในโฟลเดอร์ของแอปใน Google Drive <b>ของคุณเอง</b> (ไม่มีใครเห็น ใช้ได้ทุกเครื่องที่ล็อกอิน) · ส่งขึ้นอัตโนมัติหลังแก้ไข · แก้คนละเครื่องแอปรวมให้รายลูกค้า · สิทธิ์เข้า Drive หมดอายุทุกชั่วโมง ถ้าเห็นชิปขึ้น “กดเพื่อเชื่อมต่อ” ให้กดครั้งเดียว</p>
-        ${s === 'pending' || s === 'noauth' ? '<p><b>ตอนนี้ยังไม่ได้เชื่อมต่อ</b>' + (st.dirtySince ? ' และมีข้อมูลรอส่งขึ้น' : '') + ' — กด “เชื่อมต่อ” แล้วเลือกบัญชี Google ที่ต้องการเก็บข้อมูล</p>' : ''}`;
+        <p>ข้อมูลลูกค้า รูป และไฟล์แนบกรมธรรม์ของคุณถูกเก็บในโฟลเดอร์ของแอปใน Google Drive <b>ของคุณเอง</b> (ไม่มีใครเห็น ใช้ได้ทุกเครื่องที่ล็อกอิน) · ส่งขึ้นอัตโนมัติหลังแก้ไข · แก้คนละเครื่องแอปรวมให้รายลูกค้า · สิทธิ์เข้า Drive หมดอายุทุกชั่วโมง ถ้าเห็นชิปขึ้น “กดเพื่อเชื่อมต่อ” ให้กดครั้งเดียว</p>
+        ${s === 'pending' || s === 'noauth' ? '<p><b>ตอนนี้ยังไม่ได้เชื่อมต่อ</b>' + (st.dirtySince ? ' และมีข้อมูลรอส่งขึ้น' : '') + ' — กด “เชื่อมต่อ” แล้วเลือกบัญชี Google ที่ต้องการเก็บข้อมูล</p>' : ''}
+        ${s === 'ok' && _status.filesWaiting ? '<p><b>' + (_status.filesWaiting > 0 ? 'รูป/ไฟล์แนบ ' + _status.filesWaiting + ' ไฟล์ยังไม่ได้ขึ้น Drive' : 'รูป/ไฟล์แนบยังซิงก์ไม่สำเร็จ') + '</b> — ไฟล์ยังอยู่ในเครื่องนี้ แอปจะส่งให้ในการซิงก์ครั้งถัดไป (รอบละไม่เกิน ' + IMG_BATCH + ' ไฟล์) หรือกด “ซิงก์เดี๋ยวนี้”' + (_status.filesError ? ' · ' + _status.filesError : '') + '</p>' : ''}`;
       buttons = `<button class="primary" data-act="connect">${st.lastSyncAt ? 'ซิงก์เดี๋ยวนี้' : 'เชื่อมต่อ Google Drive'}</button>${st.lastSyncAt ? '<button data-act="restore">กู้คืนจาก Drive ทับเครื่องนี้</button><button class="danger" data-act="pause">หยุดซิงก์ชั่วคราว</button>' : ''}<button data-act="close">ปิด</button>`;
     }
     p.innerHTML = body + `<div class="row">${buttons}</div>` + meta;
@@ -727,11 +831,12 @@
 
   window.DriveSync = {
     sync, connect, pushNow, resolveConflict, restoreFromDrive, pause, openPanel, syncImages,
+    fetchFile, trashFile, errorText,
     status: () => _status, state: loadState, enabled: () => !!CFG.enabled, onStatus: fn => listeners.push(fn),
     _test: {
-      decide, mergeData, observe, applyPayload, buildPayload, markDirty, collectRefs, hash,
+      decide, mergeData, observe, applyPayload, buildPayload, markDirty, collectRefs, collectFileRefs, dropLocalFiles, hash, chipText,
       setTransport(t) { transport = t || realTransport; },
-      setToken(tok) { tok ? saveToken(tok, 'test@example.com', 3600) : clearToken(); },
+      setToken(tok) { tok ? saveToken(tok, '', 3600) : clearToken(); },   /* สิทธิ์ปลอมของชุดทดสอบ — ไม่เขียนทับอีเมลบัญชี Google ที่เครื่องจำไว้ */
       suspend(on) { _suspended = !!on; clearTimeout(_timer); clearTimeout(_obsTimer); },
       reset() { localStorage.removeItem(STATE_PREFIX + uidNow()); },
       clearDirty() { const st = loadState(); st.dirtySince = null; st.dirtySeq = 0; saveState(st); },

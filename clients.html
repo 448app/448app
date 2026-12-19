@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="style.css">
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
-  <script src="icons.js"></script><script src="calc.js"></script><script src="office-import.js"></script><script src="family-summary.js"></script><script src="sidebar-scroll.js"></script>
+  <script src="icons.js"></script><script src="calc.js"></script><script src="office-import.js"></script><script src="family-summary.js"></script><script src="policy-files.js"></script><script src="sidebar-scroll.js"></script>
   <script src="flow-nav.js"></script>
   <script>
     firebase.initializeApp({
@@ -2188,6 +2188,9 @@
     const name = client.firstName + (client.lastName ? ' ' + client.lastName : '');
     if (!confirm(`ลบลูกค้า "${name}" และข้อมูลทั้งหมด (กรมธรรม์/นัดหมาย/งาน) ออกใช่ไหม?`)) return;
     const cid = selectedClientId;
+    /* ไฟล์แนบของกรมธรรม์ของลูกค้านี้ (policy-files.js) — ลบตัวไฟล์ตามหลังการลบข้อมูล: ออกจากเครื่องนี้ และเข้าคิวลบจาก Google Drive */
+    const files = [];
+    if (window.PolicyFiles) (client.policies || []).forEach(p => PolicyFiles.list(p).forEach(f => files.push(f)));
     updateCurrentUser(u => {
       /* ลบลูกค้า */
       u.data.clients = (u.data.clients||[]).filter(c => c.id !== cid);
@@ -2200,6 +2203,7 @@
       }
       /* aia_selectedClient อาจถูกตั้งค่าเป็น cid ใน localStorage — clear */
     });
+    if (files.length) PolicyFiles.discard(files);   /* ไฟล์ที่ยังมีกรมธรรม์อื่นอ้างถึงจะไม่ถูกลบ */
     selectedClientId = null;
     localStorage.removeItem('aia_selectedClient');
     document.getElementById('profile-empty').style.display = '';
