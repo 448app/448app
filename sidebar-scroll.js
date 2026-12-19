@@ -15,7 +15,7 @@
     /* สคริปต์ที่สร้างด้วย createElement เป็น async เสมอ — รันตามลำดับที่โหลดเสร็จ ไม่ใช่ลำดับที่เรียก
        (เดิมไม่ได้ตั้งค่า → บางครั้ง drive-sync.js มาถึงก่อน drive-config.js แล้วมองว่า Drive ปิดอยู่ทั้งหน้า:
        ชิปหาย ไม่ซิงก์ จนกว่าจะเปิดหน้าใหม่) · async = false ทำให้รันเรียงตามลำดับที่เรียกข้างล่าง
-       storage-safe → idb-images → drive-config → drive-sync · analytics ไม่ขึ้นกับใคร ปล่อย async */
+       storage-safe → idb-images → drive-config → drive-sync → calendar-sync · analytics ไม่ขึ้นกับใคร ปล่อย async */
     s.async = (src === 'analytics.js');
     document.head.appendChild(s);
   }
@@ -24,6 +24,8 @@
   /* สำรองข้อมูลกับ Google Drive ของผู้ใช้ — config ก่อน แล้ว sync (ต้องมาหลัง storage-safe เพราะครอบ setItem ต่อกัน) */
   loadOnce('drive-config.js');
   loadOnce('drive-sync.js');
+  /* แจ้งเตือนในปฏิทิน Google (ตัวแทนเปิด/ยกเลิกเองที่หน้าแรก) — อ่านค่าจาก drive-config ตัวเดียวกัน จึงมาหลัง · ปิดไว้ใน config = ไม่ทำอะไรเลย */
+  loadOnce('calendar-sync.js');
   loadOnce('analytics.js');
 })();
 

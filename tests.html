@@ -54,6 +54,8 @@
   <script src="family-summary.js"></script>
   <!-- ทดสอบไฟล์แนบของกรมธรรม์: รูป/PDF จำลองสร้างในหน้านี้เอง เก็บใน IndexedDB ชั่วคราวแล้วลบออก · Drive เป็นของปลอม (ไม่ติดต่อ Google) -->
   <script src="policy-files.js"></script>
+  <!-- ทดสอบแจ้งเตือนในปฏิทิน Google: ปฏิทินและการอนุญาตเป็นของปลอมในหน่วยความจำ (ไม่ติดต่อ Google ไม่เปิดหน้าต่างขอสิทธิ์) · ลูกค้าเป็นข้อมูลสมมติ -->
+  <script src="calendar-sync.js"></script>
 </head>
 <body>
 <div class="wrap">
@@ -497,6 +499,9 @@ async function runAll() {
      พักสิทธิ์เข้า Drive ที่เบราว์เซอร์ถืออยู่ (ถ้าเชื่อมต่ออยู่) แล้วคืนให้เมื่อจบและลบข้อมูลจำลองแล้ว */
   const driveTok = sessionStorage.getItem('aia_drive_token');
   sessionStorage.removeItem('aia_drive_token');
+  /* เช่นเดียวกับสิทธิ์ปฏิทิน (calendar-sync.js) — ลูกค้าจำลองจะได้ไม่ไปโผล่เป็นรายการแจ้งเตือนในปฏิทิน Google ของผู้ใช้ */
+  const calTok = sessionStorage.getItem('aia_cal_token');
+  sessionStorage.removeItem('aia_cal_token');
   try {
     seedMock();
 
@@ -2800,6 +2805,428 @@ async function runAll() {
       }
     });
 
+    await group('ปฏิทิน Google (จำลอง)', async () => {
+      const T = 'ปฏิทิน Google (จำลอง)';
+      const CS = window.CalendarSync, C = window.CALC, DS = window.DriveSync;
+      check(T, 'โหลด calendar-sync.js แล้ว · สิทธิ์ที่ขอ = calendar.app.created รายการเดียว', (CS && CS._test) ? CS.SCOPE : 'ไม่พบ', 'https://www.googleapis.com/auth/calendar.app.created');
+
+      /* ── ก. รายการแจ้งเตือน (calc.js หมวด 8) · ลูกค้าสมมติ · วันที่คงที่ 19 ธ.ค. 2569 (วันเสาร์) → ช่วง 60 วัน = ถึง 17 ก.พ. 2570 ── */
+      const D0 = '2026-12-19';
+      const fA = { id: 'cA', firstName: 'สมหญิง', lastName: 'ตัวอย่าง', nickname: 'หญิง', dob: '1985-12-25', policies: [
+        { name: '20 Pay Life', company: 'AIA', number: 'T100000001', type: 'ตลอดชีพ', start: '2020-01-05', end: '2075-01-05', payMode: 'รายปี', premium: 24000, payYearsMain: 20, riders: [{ name: 'HB', premium: 6000 }] },
+        { name: 'Health Happy', company: 'AIA', number: 'T100000002', type: 'สุขภาพ', start: '2024-03-10', payMode: 'รายเดือน', premium: 12000 },
+        { name: 'Single Pay', company: 'AIA', number: 'T100000003', type: 'สะสมทรัพย์', start: '2027-01-15', payMode: 'ชำระครั้งเดียว', premium: 500000 },
+        { name: 'Lapsed', company: 'AIA', number: 'T100000004', start: '2021-01-10', end: '2027-01-10', payMode: 'รายปี', premium: 9000, status: 'ขาดอายุ' },
+        { name: 'Endowment 10/10', company: 'AIA', number: 'T100000005', start: '2017-01-31', end: '2027-01-31', payMode: 'รายปี', premium: 30000, payYearsMain: 10 },
+        { name: 'Last Pay', company: 'AIA', number: 'T100000006', start: '2008-02-01', end: '2060-02-01', payMode: 'รายปี', premium: 18000, payYearsMain: 20 },
+        { name: 'Holiday', company: 'AIA', number: 'T100000007', start: '2022-01-20', end: '2027-02-01', payMode: 'รายปี', premium: 7000, status: 'หยุดพักชำระเบี้ย' },
+      ] };
+      const fB = { id: 'cB', firstName: 'ทดลอง', lastName: 'ระบบ', dob: '2020-02-29', policies: [] };
+      const fC = { id: 'cC', firstName: 'มานะ', lastName: 'สมมติ', dob: '1990-01-01' };
+      const items = C.reminderItems([fA, fB, fC], { today: D0 });
+      const nKind = k => items.filter(i => i.kind === k).length;
+      const byNo = no => items.filter(i => i.policy.indexOf(no) >= 0);
+      check(T, 'ก1 60 วันข้างหน้า (ถึง 17 ก.พ. 2570) มี 9 รายการ: ชำระเบี้ย 5 + ครบสัญญา 2 + วันเกิด 2', items.length + ' = ' + nKind('premium') + '+' + nKind('end') + '+' + nKind('birthday'), '9 = 5+2+2');
+      check(T, 'ก1 เรียงตามวันที่', items.map(i => i.date.slice(5)).join(' '), '12-25 01-01 01-05 01-10 01-15 01-31 02-01 02-01 02-10');
+      check(T, 'ก2 รายปี: เตือนวันครบรอบ 5 ม.ค. · ยอด = สัญญาหลัก 24,000 + สัญญาเพิ่มเติม 6,000', byNo('T100000001').map(i => i.date + ' ' + i.title).join(), '2027-01-05 [ชำระเบี้ย] สมหญิง ตัวอย่าง (หญิง) · 30,000 บาท (รายปี)');
+      check(T, 'ก3 รายเดือน: ทุกงวดในช่วง (10 ม.ค. · 10 ก.พ.) งวดละ 12,000 ÷ 12 = 1,000', byNo('T100000002').map(i => i.date + ' ' + i.amount).join(' | '), '2027-01-10 1000 | 2027-02-10 1000');
+      check(T, 'ก3 รายเดือน: ชื่อรายการบอกยอดต่องวดและงวดชำระ', (byNo('T100000002')[0] || {}).title, '[ชำระเบี้ย] สมหญิง ตัวอย่าง (หญิง) · 1,000 บาท (รายเดือน)');
+      check(T, 'ก4 ชำระครั้งเดียวที่ยังไม่ถึงวันเริ่ม → เตือนวันเริ่ม ยอดเต็ม 500,000', byNo('T100000003').map(i => i.date + ' ' + i.title).join(), '2027-01-15 [ชำระเบี้ย] สมหญิง ตัวอย่าง (หญิง) · 500,000 บาท (ชำระครั้งเดียว)');
+      check(T, 'ก5 ขาดอายุ → ไม่เตือนทั้งงวดชำระและครบสัญญา', byNo('T100000004').length, 0);
+      check(T, 'ก6 ชำระครบตามระยะชำระแล้ว (10/10) → ไม่มีงวดชำระ เตือนเฉพาะครบสัญญา 31 ม.ค.', byNo('T100000005').map(i => i.date + ' ' + i.kind + ' ' + i.tag).join(), '2027-01-31 end ครบสัญญา');
+      check(T, 'ก7 งวดสุดท้ายของระยะชำระเบี้ย (20 ปี เริ่ม 1 ก.พ. 2551) → ป้าย “งวดสุดท้าย”', byNo('T100000006').map(i => i.date + ' ' + i.last + ' ' + i.title).join(), '2027-02-01 true [งวดสุดท้าย] สมหญิง ตัวอย่าง (หญิง) · 18,000 บาท (รายปี)');
+      check(T, 'ก8 หยุดพักชำระเบี้ย → ไม่เตือนงวดชำระ แต่ยังเตือนครบสัญญา', byNo('T100000007').map(i => i.date + ' ' + i.kind).join(), '2027-02-01 end');
+      check(T, 'ก9 วันเกิด: วันเกิดครั้งถัดไป + อายุที่ครบ', items.filter(i => i.kind === 'birthday').map(i => i.date + ' ' + i.title).join(' | '), '2026-12-25 [วันเกิด] สมหญิง ตัวอย่าง (หญิง) · อายุครบ 41 ปี | 2027-01-01 [วันเกิด] มานะ สมมติ · อายุครบ 37 ปี');
+      check(T, 'ก9 เกิด 29 ก.พ.: ปีที่ไม่มีวันนั้นเตือน 1 มี.ค. (แบบเดียวกับหน้าแรก) · ปีอธิกสุรทินเตือน 29 ก.พ.', C.reminderItems([fB], { today: '2027-02-01' }).map(i => i.date).join() + ' | ' + C.reminderItems([fB], { today: '2028-02-01' }).map(i => i.date).join(), '2027-03-01 | 2028-02-29');
+      check(T, 'ก10 เลือกเฉพาะบางเรื่อง (ปิดชำระเบี้ย + วันเกิด) → เหลือครบสัญญา 2', C.reminderItems([fA, fB, fC], { today: D0, kinds: { premium: false, birthday: false } }).map(i => i.kind).join(), 'end,end');
+      check(T, 'ก10 กำหนดจำนวนวัน (10 วัน) → เหลือวันเกิด 25 ธ.ค.', C.reminderItems([fA, fB, fC], { today: D0, days: 10 }).map(i => i.date + ' ' + i.kind).join(), '2026-12-25 birthday');
+      const keys = items.map(i => i.key);
+      check(T, 'ก11 ตัวบ่งชี้รายการ (key) ไม่ซ้ำกัน และคำนวณซ้ำได้ค่าเดิม', new Set(keys).size === 9 && C.reminderItems([fA, fB, fC], { today: D0 }).map(i => i.key).join() === keys.join(), true);
+      const twin = { id: 'cT', firstName: 'แฝด', lastName: 'สมมติ', policies: [ { name: 'Same', company: 'AIA', start: '2020-01-05', premium: 1000 }, { name: 'Same', company: 'AIA', start: '2020-01-05', premium: 1000 } ] };
+      check(T, 'ก11 กรมธรรม์ 2 ฉบับที่กรอกเหมือนกันทุกช่อง → ได้ 2 รายการ key ต่างกัน', new Set(C.reminderItems([twin], { today: D0 }).map(i => i.key)).size, 2);
+      check(T, 'ก12 งวดแรกของทุกฉบับ = CALC.policyDue (ชุดเดียวกับช่อง “ครบกำหนดชำระเบี้ยฯ” และแผงแจ้งเตือนของหน้าแรก)',
+        fA.policies.filter(p => C.policyActive(p)).every(p => { const due = C.policyDue(p, D0).date; const first = C.policyInstallments(p, D0, '2027-02-17')[0]; return (due && due <= '2027-02-17') ? (!!first && first.date === due) : !first; }), true);
+      const old = { id: 'cO', firstName: 'รุ่นเก่า', lastName: 'สมมติ', policies: [ { name: 'Old A', startDate: '2017-01-25', duration: 10, premium: 5000 }, { name: 'Old B', renewalDate: '2027-02-05' } ] };
+      check(T, 'ก13 กรมธรรม์รุ่นเก่า (startDate · duration · renewalDate) เตือนแบบเดียวกับหน้าแรก', C.reminderItems([old], { today: D0 }).map(i => i.date + ' ' + i.kind).join(' | '), '2027-01-25 premium | 2027-01-25 end | 2027-02-05 end');
+      const dg = C.reminderDigests([fA, fB, fC], { today: D0 });
+      check(T, 'ก14 สรุปรายสัปดาห์: 1 รายการต่อวันจันทร์ที่สัปดาห์นั้นหรือสัปดาห์ถัดไปมีรายการ (8 วันจันทร์ · 15 ก.พ. ว่างทั้งสองสัปดาห์จึงไม่มี)', dg.map(d => d.date.slice(5)).join(' '), '12-21 12-28 01-04 01-11 01-18 01-25 02-01 02-08');
+      check(T, 'ก14 หัวเรื่องบอกจำนวนรายการของสัปดาห์นั้นและสัปดาห์ถัดไป', (dg[2] || {}).title + ' | ' + (dg[4] || {}).title, 'สรุปสัปดาห์นี้ · ชำระเบี้ย 2 · สัปดาห์หน้า 1 รายการ | สรุปสัปดาห์นี้ · ไม่มีรายการ · สัปดาห์หน้า 1 รายการ');
+      check(T, 'ก14 เนื้อหา: รายการของสัปดาห์นี้และสัปดาห์หน้า พร้อมวันในสัปดาห์', ((dg[0] || {}).lines || []).join(' / '), 'สัปดาห์นี้ (21–27 ธ.ค. 2569) / • ศ. 25 ธ.ค. — [วันเกิด] สมหญิง ตัวอย่าง (หญิง) · อายุครบ 41 ปี /  / สัปดาห์หน้า (28 ธ.ค. 2569 – 3 ม.ค. 2570) / • ศ. 1 ม.ค. — [วันเกิด] มานะ สมมติ · อายุครบ 37 ปี');
+
+      /* ── ข. ตัวเชื่อมกับปฏิทิน: ปฏิทินปลอม + การอนุญาตปลอมในหน่วยความจำ · ผู้ใช้ทดสอบแยก (ไม่แตะการตั้งค่าของผู้ใช้จริง) · วันที่อิงวันนี้ ── */
+      const realUid = localStorage.getItem('aia_currentUser');
+      const TU = '__cal_test_user__';
+      const wait = ms => new Promise(r => setTimeout(r, ms));
+      const until = async fn => { for (let i = 0; i < 200; i++) { const v = fn(); if (v) return v; await wait(25); } return null; };
+      const clip = iso => iso.slice(0, 8) + String(Math.min(28, Number(iso.slice(8)))).padStart(2, '0');   /* วันที่ไม่เกิน 28 → ครบรอบปี/เดือนตรงวันเสมอ */
+      const shiftY = (iso, y) => (Number(iso.slice(0, 4)) + y) + iso.slice(4);
+      const nextDay = iso => { const d = new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)) + 1); return localDate(d); };
+      const today = localDate(new Date());
+      const b10 = clip(daysFromNow(10)), t15 = clip(daysFromNow(15)), t20 = clip(daysFromNow(20)), t30 = clip(daysFromNow(30)), b40 = clip(daysFromNow(40));
+      /* คาดไว้ 4 รายการ: วันเกิด k1 (b10) · ชำระเบี้ย kp1 30,000 (t20) · ครบสัญญา kp2 (t30 — ชำระครบแล้วจึงไม่มีงวด) · วันเกิด k2 (b40) · kp3 ขาดอายุ ไม่เตือน */
+      const mkClients = () => [
+        { id: 'k1', firstName: 'กานดา', lastName: 'สมมติ', nickname: 'ดา', dob: shiftY(b10, -36), policies: [
+          { id: 'kp1', name: 'Life 20', company: 'AIA', number: 'K001', type: 'ตลอดชีพ', start: shiftY(t20, -5), end: shiftY(t20, 60), payMode: 'รายปี', premium: 24000, payYearsMain: 20, riders: [{ name: 'HB', premium: 6000 }] },
+          { id: 'kp2', name: 'Endow 10', company: 'AIA', number: 'K002', type: 'สะสมทรัพย์', start: shiftY(t30, -10), end: t30, payMode: 'รายปี', premium: 30000, payYearsMain: 10 },
+          { id: 'kp3', name: 'Lapsed', company: 'AIA', number: 'K003', start: shiftY(t15, -3), payMode: 'รายปี', premium: 9000, status: 'ขาดอายุ' } ] },
+        { id: 'k2', firstName: 'วีระ', lastName: 'ตัวอย่าง', dob: shiftY(b40, -41), policies: [] } ];
+      const mkErr = (code, detail) => Object.assign(new Error(code), { code: code, detail: detail || '' });
+      const cloud = { cals: {}, seq: 0, log: [], failInsert: 0, failWith: null, failShow: false, tokenCalls: 0, deny: null, calName: '' };
+      const thDay = iso => Number(iso.slice(8, 10)) + ' ' + ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'][Number(iso.slice(5, 7)) - 1] + ' ' + (Number(iso.slice(0, 4)) + 543);
+      const endOf = ev => ev.end.dateTime || (ev.end.date + 'T00:00:00+07:00');
+      const priv = ev => (ev.extendedProperties && ev.extendedProperties.private) || {};
+      const fake = {
+        listEvents: async (id, tmin) => {
+          cloud.log.push('list');
+          const c = cloud.cals[id];
+          if (!c) throw mkErr('http_404');
+          return Object.keys(c).filter(k => priv(c[k]).mmApp === '1' && endOf(c[k]) > tmin).map(k => ({ id: k, key: priv(c[k]).mmKey, sig: priv(c[k]).mmSig }));
+        },
+        createCalendar: async name => { cloud.log.push('create'); const id = 'cal' + (++cloud.seq); cloud.cals[id] = {}; cloud.calName = name; return { id: id }; },
+        showCalendar: async () => { cloud.log.push('show'); if (cloud.failShow) throw mkErr('http_403'); },
+        deleteCalendar: async id => { cloud.log.push('delcal'); if (!cloud.cals[id]) return false; delete cloud.cals[id]; return true; },
+        insertEvent: async (id, body) => {
+          if (cloud.failInsert > 0) { cloud.failInsert--; cloud.log.push('ins!'); throw cloud.failWith; }
+          cloud.log.push('ins');
+          const k = 'ev' + (++cloud.seq);
+          cloud.cals[id][k] = JSON.parse(JSON.stringify(body));
+          return { id: k, creator: { email: 'agent.demo@example.com' } };
+        },
+        patchEvent: async (id, k, body) => { cloud.log.push('patch'); cloud.cals[id][k] = JSON.parse(JSON.stringify(body)); },
+        deleteEvent: async (id, k) => { cloud.log.push('del'); delete cloud.cals[id][k]; },
+      };
+      const calls = () => { const s = cloud.log.join(','); cloud.log.length = 0; return s; };
+      const calNow = () => cloud.cals[CS.settings().calendarId] || {};
+      const evs = () => Object.keys(calNow()).map(k => calNow()[k]).filter(e => priv(e).mmApp === '1');
+      const titles = () => evs().filter(e => !/^renew:|^digest:/.test(priv(e).mmKey)).sort((a, b) => (a.start.date < b.start.date ? -1 : 1)).map(e => e.start.date + ' ' + e.summary).join(' | ');
+      const patchU = fn => { const us = readUsers(); const u = us.find(x => x.id === TU); fn(u); writeUsers(us); };
+      const dataU = () => (readUsers().find(x => x.id === TU) || {}).data || {};
+      const clientsU = () => dataU().clients || [];
+
+      if (DS && DS._test) DS._test.suspend(true);
+      const us0 = readUsers().filter(x => x.id !== TU);
+      us0.push({ id: TU, firstName: 'ปฏิทิน', lastName: 'ทดสอบ', email: 'calendar@test', profile: {}, data: { clients: mkClients() } });
+      writeUsers(us0);
+      localStorage.setItem('aia_currentUser', TU);
+      const card = document.createElement('div');
+      card.id = 'calendar-sync-card'; card.style.display = 'none';
+      document.body.appendChild(card);
+      const prevToast = window.showToast, toasts = [], sleeps = [];
+      const realFetch = window.fetch;
+      const hadGis = { google: !!window.google, accounts: !!(window.google && window.google.accounts) };
+      let gisUrl = null;
+      window.showToast = m => { toasts.push(String(m)); };
+      CS._test.suspend(true);
+      CS._test.reset();
+      CS._test.setTransport(fake);
+      CS._test.setTokenProvider(async () => { cloud.tokenCalls++; if (cloud.deny) throw mkErr(cloud.deny); CS._test.setToken('fake-cal-token'); return 'fake-cal-token'; });
+      CS._test.setSleep(async ms => { sleeps.push(ms); });
+      try {
+        /* 1 ปิดใช้ / เปิดใช้ ใน drive-config.js */
+        CS._test.setConfig({ calendar: false }); CS.render();
+        check(T, 'ข1 ปิดไว้ใน drive-config.js (calendar: false) → ไม่แสดงการ์ด · สั่งเปิดก็ไม่ทำอะไร', CS.enabled() === false && card.style.display === 'none' && (await CS.enable()) === null && cloud.tokenCalls === 0, true);
+        CS._test.setConfig({ calendar: true }); CS.render();
+        check(T, 'ข1 เปิดใช้ → การ์ดขึ้น “ปิดอยู่” มีปุ่ม “อนุญาตและเปิดการแจ้งเตือน” ปุ่มเดียว', card.style.display !== 'none' && /ปิดอยู่/.test(card.textContent) && Array.from(card.querySelectorAll('button')).map(b => b.textContent).join('|'), 'อนุญาตและเปิดการแจ้งเตือน');
+        /* 2 ไม่อนุญาตในหน้าต่างของ Google */
+        cloud.deny = 'gis_access_denied';
+        let r = await CS.enable();
+        check(T, 'ข2 กดเปิดแต่ไม่อนุญาตในหน้าต่างของ Google → ยังปิดอยู่ · ไม่สร้างปฏิทิน · การ์ดบอกเหตุผล', r === null && CS.settings().on === false && calls() === '' && /ยังไม่ได้อนุญาตสิทธิ์ปฏิทิน/.test(card.textContent), true);
+        cloud.deny = null;
+        /* 3 กดปุ่มบนการ์ด → อนุญาต → สร้างปฏิทิน + เขียนรายการ */
+        const tok0 = cloud.tokenCalls;
+        card.querySelector('button[data-cal="enable"]').click();
+        await until(() => CS.status().state === 'idle' && !!CS.state().lastSyncAt);
+        check(T, 'ข3 กดปุ่มเปิด → ขอสิทธิ์ 1 ครั้ง → สร้างปฏิทิน 1 ปฏิทิน + ติ๊กให้แสดงในรายชื่อปฏิทิน → เขียน 5 กิจกรรม (4 รายการ + ชวนเปิดแอป 1)', (cloud.tokenCalls - tok0) + ' | ' + calls(), '1 | create,show,ins,ins,ins,ins,ins');
+        check(T, 'ข3 ชื่อปฏิทินที่สร้าง', cloud.calName, 'Money Match – แจ้งเตือน');
+        check(T, 'ข3 รายการในปฏิทินตรงกับข้อมูล (วันเกิด · ชำระเบี้ย 24,000 + 6,000 · ครบสัญญา · วันเกิด)', titles(),
+          b10 + ' [วันเกิด] กานดา สมมติ (ดา) · อายุครบ 36 ปี | ' + t20 + ' [ชำระเบี้ย] กานดา สมมติ (ดา) · 30,000 บาท (รายปี) | ' + t30 + ' [ครบสัญญา] กานดา สมมติ (ดา) · ครบสัญญา / ต่ออายุ | ' + b40 + ' [วันเกิด] วีระ ตัวอย่าง · อายุครบ 41 ปี');
+        const s3 = CS.settings(), stored3 = dataU().calendarSync || {};
+        check(T, 'ข3 จำการตั้งค่าไว้กับข้อมูลของตัวแทน: เปิดอยู่ · รหัสปฏิทิน · บัญชี Google ที่ใช้', s3.on + ' | ' + s3.calendarId + ' | ' + s3.account + ' | ' + (stored3.on === true && stored3.calendarId === s3.calendarId), 'true | cal1 | agent.demo@example.com | true');
+        check(T, 'ข3 การ์ด: “เปิดอยู่” · บัญชี · เขียนไว้ 4 รายการ ถึงวันที่ (วันนี้ + 60 วัน) · ปุ่ม อัปเดต / ตั้งค่า / ยกเลิก', /เปิดอยู่/.test(card.textContent) && /agent\.demo@example\.com/.test(card.textContent) && card.textContent.indexOf('เขียนไว้ 4 รายการ (ถึงวันที่ ' + thDay(daysFromNow(60)) + ')') >= 0 && Array.from(card.querySelectorAll('button')).map(b => b.textContent).join('|'), 'อัปเดตปฏิทิน|ตั้งค่า|ยกเลิกการแจ้งเตือน');
+        check(T, 'ข3 แจ้งผลให้ผู้ใช้เห็น', /เปิดการแจ้งเตือนแล้ว — เขียน 4 รายการ/.test(toasts[toasts.length - 1] || ''), true);
+        /* 4 รูปแบบกิจกรรม */
+        const prem = evs().find(e => /^premium:/.test(priv(e).mmKey));
+        check(T, 'ข4 กิจกรรมทั้งวัน (วันสิ้นสุด = วันถัดไป) · ไม่กันเวลาในปฏิทิน', prem.start.date + ' → ' + prem.end.date + ' | ' + prem.transparency + ' | ' + (prem.start.dateTime === undefined), t20 + ' → ' + nextDay(t20) + ' | transparent | true');
+        check(T, 'ข4 เตือนแบบ popup ล่วงหน้า 1 วัน เวลา 09:00 น. = 900 นาทีก่อนเที่ยงคืนของวันนั้น (ไม่ใช้ค่าเตือนตั้งต้นของปฏิทิน)', JSON.stringify(prem.reminders), '{"useDefault":false,"overrides":[{"method":"popup","minutes":900}]}');
+        check(T, 'ข4 รายละเอียดบอกกรมธรรม์ · ป้ายกำกับของแอป (mmApp / mmKey / mmSig) สำหรับจับคู่ครั้งถัดไป', prem.description.split('\n')[0] + ' | ' + priv(prem).mmApp + ' | ' + /^premium:k1:.+:\d{4}-\d{2}-\d{2}$/.test(priv(prem).mmKey) + ' | ' + (priv(prem).mmSig.length > 3), 'กรมธรรม์: AIA Life 20 (K001) | 1 | true | true');
+        const nudge = evs().find(e => /^renew:/.test(priv(e).mmKey));
+        const nudgeDay = new Date(Number(nudge.start.date.slice(0, 4)), Number(nudge.start.date.slice(5, 7)) - 1, Number(nudge.start.date.slice(8, 10)));
+        const nudgeAhead = Math.round((nudgeDay - new Date(new Date().setHours(0, 0, 0, 0))) / 86400000);
+        check(T, 'ข4 รายการชวนเปิดแอปมาอัปเดต: วันจันทร์ ราวสัปดาห์ที่ 7 (44–50 วันข้างหน้า)', nudge.summary + ' | ' + nudgeDay.getDay() + ' | ' + (nudgeAhead >= 44 && nudgeAhead <= 50), '[Money Match] เปิดแอปเพื่ออัปเดตรายการแจ้งเตือน | 1 | true');
+        check(T, 'ข4 เตือนล่วงหน้า 1 / 3 / 7 วัน เวลา 09:00 น. = 900 / 3,780 / 9,540 นาที', [1, 3, 7].map(CS._test.leadMinutes).join(), '900,3780,9540');
+        /* 5 อัปเดตซ้ำโดยข้อมูลไม่เปลี่ยน */
+        r = await CS.updateNow();
+        check(T, 'ข5 กด “อัปเดตปฏิทิน” ซ้ำ ข้อมูลไม่เปลี่ยน → อ่านปฏิทิน 1 ครั้ง ไม่เขียนอะไร ไม่ขอสิทธิ์ซ้ำ', calls() + ' | ' + (r.added + r.updated + r.removed) + ' | ' + (cloud.tokenCalls - tok0), 'list | 0 | 1');
+        check(T, 'ข5 ข้อมูลตรงกับปฏิทิน → การ์ดไม่ขึ้นบรรทัดเตือนให้อัปเดต', CS.isStale() === false && !card.querySelector('.cs-box.warn'), true);
+        /* 6 ข้อมูลเปลี่ยนระหว่างที่สิทธิ์ยังไม่หมดอายุ → แอปเขียนให้เอง (เพิ่ม / แก้ / ลบ เฉพาะที่เปลี่ยน) */
+        patchU(u => u.data.clients[0].policies.push({ id: 'kp4', name: 'Health', company: 'AIA', number: 'K004', type: 'สุขภาพ', start: shiftY(t15, -2), payMode: 'รายปี', premium: 12000 }));
+        check(T, 'ข6 เพิ่มกรมธรรม์ → รู้ว่าปฏิทินยังไม่ตรง (เทียบในเครื่อง ไม่ติดต่อ Google)', CS.isStale() + ' | ' + calls(), 'true | ');
+        r = await CS.sync({ reason: 'change' });
+        check(T, 'ข6 เพิ่มกรมธรรม์ → เพิ่ม 1 กิจกรรม (ชำระเบี้ย 12,000 วันครบรอบ)', calls() + ' | ' + r.added + ' | ' + /\[ชำระเบี้ย\] กานดา สมมติ \(ดา\) · 12,000 บาท \(รายปี\)/.test(titles()), 'list,ins | 1 | true');
+        patchU(u => { u.data.clients[0].policies.find(p => p.id === 'kp1').premium = 36000; });
+        r = await CS.sync({ reason: 'change' });
+        check(T, 'ข6 แก้เบี้ย 24,000 → 36,000 → แก้กิจกรรมเดิม 1 รายการ (ไม่ลบ/สร้างใหม่) เป็น 42,000', calls() + ' | ' + r.updated + ' | ' + /· 42,000 บาท \(รายปี\)/.test(titles()) + ' | ' + /· 30,000 บาท/.test(titles()), 'list,patch | 1 | true | false');
+        patchU(u => { u.data.clients = u.data.clients.filter(c => c.id !== 'k2'); });
+        r = await CS.sync({ reason: 'change' });
+        check(T, 'ข6 ลบลูกค้า → ลบกิจกรรมวันเกิดของลูกค้านั้น 1 รายการ', calls() + ' | ' + r.removed + ' | ' + /วีระ/.test(titles()), 'list,del | 1 | false');
+        r = await CS.sync({ reason: 'change' });
+        check(T, 'ข6 ไม่มีอะไรเปลี่ยน → ไม่ติดต่อ Google เลย', (r === null) + ' | ' + calls(), 'true | ');
+        /* 7 สิทธิ์หมดอายุ (ราว 1 ชั่วโมงหลังกด) */
+        CS._test.setToken(null);
+        patchU(u => { u.data.clients[0].policies.find(p => p.id === 'kp4').premium = 15000; });
+        r = await CS.sync({ reason: 'change' });
+        CS.render();
+        check(T, 'ข7 สิทธิ์หมดอายุ + ข้อมูลเปลี่ยน → ไม่ติดต่อ Google ไม่เปิดหน้าต่างเอง · การ์ดบอกให้กด “อัปเดตปฏิทิน”', (r === null) + ' | ' + calls() + ' | ' + (cloud.tokenCalls - tok0) + ' | ' + /ยังไม่ได้ส่งเข้าปฏิทิน — กด “อัปเดตปฏิทิน”/.test(card.textContent), 'true |  | 1 | true');
+        card.querySelector('button[data-cal="update"]').click();
+        await until(() => CS.status().state === 'idle' && !CS.isStale());
+        check(T, 'ข7 กด “อัปเดตปฏิทิน” → ขอสิทธิ์อีก 1 ครั้ง แล้วแก้รายการที่ค้าง (15,000)', (cloud.tokenCalls - tok0) + ' | ' + calls() + ' | ' + /· 15,000 บาท \(รายปี\)/.test(titles()), '2 | list,patch | true');
+        /* 8 ตั้งค่า: เรื่องที่เตือน · เตือนล่วงหน้ากี่วัน · อีเมลสรุป */
+        CS._test.ui({ open: true });
+        check(T, 'ข8 ปุ่ม “ตั้งค่า” เปิดตัวเลือก 3 เรื่อง + เตือนล่วงหน้า 1/3/7 วัน + อีเมลสรุปวันจันทร์ (ค่าเริ่มต้น: ครบทุกเรื่อง · 1 วัน · ไม่ส่งอีเมล)',
+          Array.from(card.querySelectorAll('input[data-kind]')).map(i => i.dataset.kind + (i.checked ? '✓' : '')).join(' ') + ' | ' + Array.from(card.querySelectorAll('select[data-lead] option')).map(o => o.value + (o.selected ? '✓' : '')).join(' ') + ' | ' + card.querySelector('input[data-digest]').checked,
+          'premium✓ end✓ birthday✓ | 1✓ 3 7 | false');
+        card.querySelector('input[data-kind="birthday"]').click();
+        check(T, 'ข8 เอาติ๊ก “วันเกิดลูกค้า” ออก → บันทึกการตั้งค่าทันที', CS.settings().kinds.birthday + ' | ' + (dataU().calendarSync || { kinds: {} }).kinds.birthday, 'false | false');
+        await until(() => cloud.log.indexOf('del') >= 0 && CS.status().state === 'idle');
+        check(T, 'ข8 สิทธิ์ยังไม่หมดอายุ → ลบกิจกรรมวันเกิดออกจากปฏิทินให้เอง', calls() + ' | ' + /วันเกิด/.test(titles()), 'list,del | false');
+        CS._test.saveSettings({ lead: 7 });
+        r = await CS.sync({ reason: 'settings' });
+        check(T, 'ข8 เตือนล่วงหน้า 7 วัน → แก้ทุกกิจกรรม (3 รายการ + ชวนเปิดแอป) เป็น 9,540 นาที', calls() + ' | ' + evs().map(e => e.reminders.overrides[0].minutes).join(), 'list,patch,patch,patch,patch | 9540,9540,9540,9540');
+        const wantDigests = C.reminderDigests(clientsU(), { today: today, kinds: { premium: true, end: true, birthday: false } });
+        CS._test.saveSettings({ digest: true });
+        r = await CS.sync({ reason: 'settings' });
+        const dEv = evs().filter(e => /^digest:/.test(priv(e).mmKey)).sort((a, b) => (a.start.dateTime < b.start.dateTime ? -1 : 1));
+        check(T, 'ข8 เปิดอีเมลสรุป → เพิ่มกิจกรรมวันจันทร์ตามจำนวนที่คำนวณได้', r.added + ' | ' + dEv.length + ' | ' + (dEv.length > 0), wantDigests.length + ' | ' + wantDigests.length + ' | true');
+        check(T, 'ข8 กิจกรรมสรุป: วันจันทร์ 07:00–07:15 น. เวลาไทย · เตือนทางอีเมล (Google เป็นผู้ส่ง) + popup', dEv[0].start.dateTime + ' | ' + dEv[0].end.dateTime + ' | ' + dEv[0].start.timeZone + ' | ' + JSON.stringify(dEv[0].reminders.overrides),
+          wantDigests[0].date + 'T07:00:00+07:00 | ' + wantDigests[0].date + 'T07:15:00+07:00 | Asia/Bangkok | [{"method":"email","minutes":0},{"method":"popup","minutes":0}]');
+        check(T, 'ข8 หัวเรื่องและเนื้อหาของสรุปมาจาก CALC.reminderDigests', dEv[0].summary + ' | ' + (dEv[0].description.indexOf(wantDigests[0].lines.join('\n')) === 0), 'Money Match · ' + wantDigests[0].title + ' | true');
+        CS._test.saveSettings({ kinds: { premium: true, end: true, birthday: true }, lead: 1, digest: false });
+        r = await CS.sync({ reason: 'settings' });
+        calls();
+        check(T, 'ข8 กลับค่าเริ่มต้น → วันเกิดกลับมา · สรุปรายสัปดาห์ถูกลบ · เตือน 900 นาที', /วันเกิด/.test(titles()) + ' | ' + evs().filter(e => /^digest:/.test(priv(e).mmKey)).length + ' | ' + evs().every(e => e.reminders.overrides[0].minutes === 900), 'true | 0 | true');
+        /* 9 แตะเฉพาะกิจกรรมของแอปตั้งแต่วันนี้ */
+        const calId9 = CS.settings().calendarId, yest = daysFromNow(-1);
+        const anyKey = priv(evs()[0]).mmKey;
+        cloud.cals[calId9].past1 = { summary: 'ผ่านไปแล้ว', start: { date: yest }, end: { date: today }, extendedProperties: { private: { mmApp: '1', mmKey: 'premium:old:x:' + yest, mmSig: 'x' } } };
+        cloud.cals[calId9].mine1 = { summary: 'นัดที่ผู้ใช้เพิ่มเอง', start: { date: t15 }, end: { date: nextDay(t15) } };
+        cloud.cals[calId9].stale1 = { summary: 'ไม่มีในข้อมูลแล้ว', start: { date: t20 }, end: { date: nextDay(t20) }, extendedProperties: { private: { mmApp: '1', mmKey: 'premium:gone:x:' + t20, mmSig: 'x' } } };
+        cloud.cals[calId9].dup1 = { summary: 'ซ้ำ', start: { date: t20 }, end: { date: nextDay(t20) }, extendedProperties: { private: { mmApp: '1', mmKey: anyKey, mmSig: 'x' } } };
+        r = await CS.updateNow();
+        const c9 = cloud.cals[calId9];
+        check(T, 'ข9 กิจกรรมที่ผ่านไปแล้ว และนัดที่ผู้ใช้เพิ่มเองในปฏิทินนี้ ไม่ถูกแตะ · กิจกรรมของแอปที่ไม่มีในข้อมูลแล้ว/ซ้ำ ถูกลบ', !!c9.past1 + ' | ' + !!c9.mine1 + ' | ' + !!c9.stale1 + ' | ' + evs().filter(e => priv(e).mmKey === anyKey).length + ' | ' + r.removed, 'true | true | false | 1 | 2');
+        calls();
+        /* 10 ปฏิทินถูกลบจากฝั่ง Google */
+        const idBefore = CS.settings().calendarId;
+        delete cloud.cals[idBefore];
+        patchU(u => { u.data.clients[0].policies.find(p => p.id === 'kp4').premium = 16000; });
+        r = await CS.sync({ reason: 'change' });
+        check(T, 'ข10 ผู้ใช้ลบปฏิทินใน Google เอง → การอัปเดตเองไม่สร้างใหม่ให้ แค่บอกบนการ์ด', (r === null) + ' | ' + calls() + ' | ' + CS.status().code + ' | ' + CS.settings().calendarId + ' | ' + /ไม่พบปฏิทินของแอป/.test(card.textContent), 'true | list | calendar_missing | ' + idBefore + ' | true');
+        toasts.length = 0;
+        r = await CS.updateNow();
+        check(T, 'ข10 กด “อัปเดตปฏิทิน” เอง → สร้างปฏิทินใหม่ เขียนครบ 5 กิจกรรม จำรหัสใหม่ และบอกผู้ใช้', calls() + ' | ' + r.recreated + ' | ' + (CS.settings().calendarId !== idBefore) + ' | ' + evs().length + ' | ' + /สร้างปฏิทิน .* ใหม่/.test(toasts[0] || ''), 'list,create,show,ins,ins,ins,ins,ins | true | true | 5 | true');
+        /* 11 Google จำกัดความถี่ */
+        cloud.failWith = mkErr('http_403', '{"error":{"errors":[{"reason":"rateLimitExceeded"}]}}');
+        cloud.failInsert = 2; sleeps.length = 0;
+        patchU(u => u.data.clients[0].policies.push({ id: 'kp5', name: 'PA', company: 'AIA', number: 'K005', type: 'PA', start: shiftY(t15, -1), payMode: 'รายปี', premium: 3000 }));
+        r = await CS.sync({ reason: 'change' });
+        check(T, 'ข11 Google ตอบ “จำกัดความถี่” 2 ครั้ง → รอ 1 วินาที และ 2 วินาที แล้วลองใหม่จนสำเร็จ', calls() + ' | ' + sleeps.map(ms => Math.floor(ms / 1000)).join() + ' | ' + (r && r.added), 'list,ins!,ins!,ins | 1,2 | 1');
+        cloud.failInsert = 9; sleeps.length = 0;
+        patchU(u => u.data.clients[0].policies.push({ id: 'kp6', name: 'CI', company: 'AIA', number: 'K006', type: 'โรคร้ายแรง', start: shiftY(t15, -4), payMode: 'รายปี', premium: 8000 }));
+        r = await CS.sync({ reason: 'change' });
+        check(T, 'ข11 ยังถูกจำกัดต่อเนื่อง → ลอง 5 ครั้ง (รอ 1·2·4·8 วินาที) แล้วหยุด บอกผู้ใช้ · ยังถือว่าปฏิทินไม่ตรง', (r === null) + ' | ' + calls() + ' | ' + sleeps.map(ms => Math.floor(ms / 1000)).join() + ' | ' + /จำกัดความถี่ชั่วคราว/.test(card.textContent) + ' | ' + CS.isStale(), 'true | list,ins!,ins!,ins!,ins!,ins! | 1,2,4,8 | true | true');
+        cloud.failInsert = 0;
+        r = await CS.updateNow();
+        check(T, 'ข11 กดอัปเดตอีกครั้ง → เขียนรายการที่ค้าง 1 รายการ ต่อจากเดิม (ไม่เขียนซ้ำรายการที่สำเร็จแล้ว)', calls() + ' | ' + (r && r.added) + ' | ' + CS.isStale(), 'list,ins | 1 | false');
+        /* 12 การตั้งค่าไม่หายเมื่อข้อมูลผู้ใช้ถูกเขียนทับด้วยสำเนาที่เก่ากว่า · การตั้งค่าที่ใหม่กว่าจากเครื่องอื่นชนะ */
+        const idNow = CS.settings().calendarId;
+        patchU(u => { delete u.data.calendarSync; });
+        check(T, 'ข12 ข้อมูลผู้ใช้ถูกเขียนทับจนการตั้งค่าหาย → ยังอ่านได้จากสำเนาในเครื่อง (ยังเปิดอยู่ รหัสปฏิทินเดิม)', CS.settings().on + ' | ' + (CS.settings().calendarId === idNow), 'true | true');
+        CS._test.healSettings();
+        check(T, 'ข12 แล้วเขียนคืนลงข้อมูลผู้ใช้ให้เอง', (dataU().calendarSync || {}).calendarId === idNow && (dataU().calendarSync || {}).on === true, true);
+        patchU(u => { u.data.calendarSync = Object.assign({}, u.data.calendarSync, { lead: 3, at: new Date(Date.now() + 60000).toISOString() }); });
+        check(T, 'ข12 การตั้งค่าที่ใหม่กว่ามากับข้อมูล (เช่นจากเครื่องอื่นผ่าน Drive) → ใช้ค่านั้น', CS.settings().lead, 3);
+        CS._test.healSettings();
+        check(T, 'ข12 แล้วปรับสำเนาในเครื่องให้ตรง', (CS._test.readMirror() || {}).lead, 3);
+        CS._test.saveSettings({ lead: 1 });
+        await CS.updateNow(); calls();
+        /* 13 สิทธิ์ผูกกับผู้ใช้ที่กดอนุญาต — เก็บแบบของจริง (sessionStorage) ชั่วครู่โดยไม่มี await คั่น แล้วลบทันที หน้าอื่นจึงไม่ทันเห็น */
+        const memOnly = CS._test.hasToken() && sessionStorage.getItem('aia_cal_token') === null;
+        CS._test.storeToken('fake-cal-token');
+        const storedUid = (JSON.parse(sessionStorage.getItem('aia_cal_token') || '{}') || {}).uid;
+        localStorage.setItem('aia_currentUser', '__cal_other_user__');
+        const otherHas = CS._test.hasToken();
+        localStorage.setItem('aia_currentUser', TU);
+        const mineHas = CS._test.hasToken();
+        CS._test.setToken(null);
+        const wiped = sessionStorage.getItem('aia_cal_token') === null && !CS._test.hasToken();
+        CS._test.setToken('fake-cal-token');
+        check(T, 'ข13 สิทธิ์ที่ค้างในเบราว์เซอร์ใช้ได้เฉพาะผู้ใช้ที่กดอนุญาต (ผู้ใช้อื่นบนเครื่องเดียวกันใช้ไม่ได้)', mineHas + ' | ' + otherHas + ' | ' + (storedUid === TU), 'true | false | true');
+        check(T, 'ข13 สิทธิ์ปลอมของชุดทดสอบอยู่ในหน่วยความจำของหน้านี้เท่านั้น — ไม่ลง sessionStorage ที่หน้าอื่นซึ่งเปิดค้างอยู่อ่านได้', memOnly + ' | ' + wiped, 'true | true');
+        /* 14 วันผ่านไป: ข้อมูลไม่เปลี่ยน = ไม่รบกวนผู้ใช้ · ไม่ได้อัปเดตนาน = ชวนให้กด */
+        const stKey = 'aia_cal_state_' + TU, st0 = JSON.parse(localStorage.getItem(stKey));
+        const backdate = n => {   /* ทำเสมือนว่าอัปเดตครั้งล่าสุดเมื่อ n วันก่อน ด้วยข้อมูลชุดเดียวกับตอนนี้ */
+          const d = daysFromNow(-n);
+          localStorage.setItem(stKey, JSON.stringify(Object.assign({}, st0, { day: d, lastSyncAt: new Date(Date.now() - n * 86400000).toISOString(),
+            sig: CS._test.sigOf(CS._test.buildDesired(CS.settings(), d), CS.settings().calendarId) })));
+          CS.render();
+        };
+        backdate(1);
+        check(T, 'ข14 อัปเดตไว้เมื่อวาน ข้อมูลไม่เปลี่ยน → การ์ดไม่เตือนให้กดอัปเดต (วันผ่านไปเฉย ๆ ไม่นับว่าข้อมูลเปลี่ยน) · บอกว่าเขียนไว้ถึงวันไหน', CS.isStale() + ' | ' + !!card.querySelector('.cs-box.warn') + ' | ' + (card.textContent.indexOf('(ถึงวันที่ ' + thDay(daysFromNow(59)) + ')') >= 0), 'false | false | true');
+        r = await CS.sync({ reason: 'load' });
+        check(T, 'ข14 …แต่ระหว่างที่สิทธิ์ยังไม่หมดอายุ แอปเลื่อนช่วง 60 วันให้เอง (อ่านปฏิทิน 1 ครั้ง) และจำว่าอัปเดตของวันนี้แล้ว', (r !== null) + ' | ' + calls().split(',')[0] + ' | ' + (CS.state().day === today), 'true | list | true');
+        r = await CS.sync({ reason: 'load' });
+        check(T, 'ข14 วันเดียวกัน ข้อมูลไม่เปลี่ยน → ไม่ติดต่อ Google ซ้ำ', (r === null) + ' | ' + calls(), 'true | ');
+        backdate(29);
+        check(T, 'ข14 ไม่ได้อัปเดต 29 วัน → ยังไม่เตือน', !!card.querySelector('.cs-box.warn'), false);
+        backdate(30);
+        check(T, 'ข14 ไม่ได้อัปเดตครบ 30 วัน → การ์ดบอกว่ารายการในปฏิทินมีถึงวันไหน และชวนให้กดอัปเดต', (card.querySelector('.cs-box.warn') || {}).textContent,
+          'อัปเดตครั้งล่าสุดผ่านมา 30 วันแล้ว รายการในปฏิทินมีถึงวันที่ ' + thDay(daysFromNow(30)) + ' — กด “อัปเดตปฏิทิน” เพื่อเพิ่มรายการของช่วงถัดไป');
+        patchU(u => { u.data.clients[0].policies.find(p => p.id === 'kp4').premium = 15500; });
+        CS.render();
+        check(T, 'ข14 ข้อมูลเปลี่ยนด้วย → ขึ้นบรรทัด “มีข้อมูลที่เปลี่ยน… ยังไม่ได้ส่งเข้าปฏิทิน” แทน', /^มีข้อมูลที่เปลี่ยนหลังอัปเดตครั้งล่าสุด ยังไม่ได้ส่งเข้าปฏิทิน — กด “อัปเดตปฏิทิน”/.test((card.querySelector('.cs-box.warn') || {}).textContent || ''), true);
+        await CS.updateNow(); calls();
+        /* 15 ยกเลิกการแจ้งเตือน */
+        card.querySelector('button[data-cal="off"]').click();
+        check(T, 'ข15 กด “ยกเลิกการแจ้งเตือน” → ถามยืนยันก่อน ยังไม่ลบอะไร', !!card.querySelector('button[data-cal="off-yes"]') + ' | ' + /ลบปฏิทิน .* พร้อมรายการทั้งหมด/.test(card.textContent) + ' | ' + CS.settings().on + ' | ' + calls(), 'true | true | true | ');
+        card.querySelector('button[data-cal="off-no"]').click();
+        check(T, 'ข15 กด “ไม่ยกเลิก” → ยังเปิดอยู่ตามเดิม', !card.querySelector('button[data-cal="off-yes"]') + ' | ' + CS.settings().on + ' | ' + !!cloud.cals[idNow], 'true | true | true');
+        card.querySelector('button[data-cal="off"]').click();
+        toasts.length = 0;
+        card.querySelector('button[data-cal="off-yes"]').click();
+        await until(() => CS.status().state === 'idle' && !CS.settings().on && !CS.settings().calendarId);
+        check(T, 'ข15 กด “ยืนยันยกเลิก” → ลบปฏิทินของแอปออกจาก Google ทั้งปฏิทิน (คำสั่งเดียว) · ปิดสวิตช์ · ล้างรหัสปฏิทินและบัญชี', calls() + ' | ' + !!cloud.cals[idNow] + ' | ' + CS.settings().on + ' | ' + JSON.stringify([CS.settings().calendarId, CS.settings().account]), 'delcal | false | false | ["",""]');
+        check(T, 'ข15 ทิ้งสิทธิ์ที่ค้างในเบราว์เซอร์ · ล้างผลการอัปเดตของเครื่อง · การ์ดกลับเป็น “ปิดอยู่” · บอกผู้ใช้', CS._test.hasToken() + ' | ' + CS.state().lastSyncAt + ' | ' + /ปิดอยู่/.test(card.textContent) + ' | ' + /ยกเลิกการแจ้งเตือนแล้ว — ลบปฏิทิน/.test(toasts[0] || ''), 'false |  | true | true');
+        patchU(u => { u.data.clients[0].policies.find(p => p.id === 'kp4').premium = 17000; });
+        r = await CS.sync({ reason: 'change' });
+        check(T, 'ข15 ปิดแล้ว ข้อมูลเปลี่ยน → ไม่ติดต่อ Google อีก', (r === null) + ' | ' + calls() + ' | ' + CS.isStale(), 'true |  | false');
+        /* 16 เปิดใหม่หลังยกเลิก (ติ๊กแสดงปฏิทินไม่สำเร็จก็ไม่เป็นไร) → ยกเลิกตอนขอสิทธิ์ไม่ได้ = ปิดทันที แต่จำปฏิทินไว้ให้ลบซ้ำ */
+        cloud.failShow = true;
+        r = await CS.enable();
+        cloud.failShow = false;
+        check(T, 'ข16 เปิดใหม่หลังยกเลิก → สร้างปฏิทินใหม่ เขียนครบ 6 รายการ + ชวนเปิดแอป 1 · ติ๊กแสดงปฏิทินไม่สำเร็จ ไม่ถือเป็นข้อผิดพลาด', (r && r.count) + ' | ' + calls() + ' | ' + CS.status().state + ' | ' + CS.settings().on, '6 | create,show,ins,ins,ins,ins,ins,ins,ins | idle | true');
+        const id16 = CS.settings().calendarId;
+        CS._test.setToken(null);
+        cloud.deny = 'gis_popup_closed';
+        r = await CS.disable();
+        check(T, 'ข16 ยกเลิก แต่หน้าต่างของ Google ถูกปิดก่อน → ปิดสวิตช์ทันที · ปฏิทินยังอยู่ · การ์ดมีปุ่ม “ลองลบปฏิทินอีกครั้ง”', (r === null) + ' | ' + CS.settings().on + ' | ' + (CS.settings().calendarId === id16) + ' | ' + !!cloud.cals[id16] + ' | ' + ((card.querySelector('button[data-cal="off-yes"]') || {}).textContent || ''), 'true | false | true | true | ลองลบปฏิทินอีกครั้ง');
+        cloud.deny = null;
+        card.querySelector('button[data-cal="off-yes"]').click();
+        await until(() => CS.status().state === 'idle' && !CS.settings().calendarId);
+        check(T, 'ข16 กด “ลองลบปฏิทินอีกครั้ง” → ลบสำเร็จ', calls() + ' | ' + !!cloud.cals[id16] + ' | ' + CS.settings().calendarId, 'delcal | false | ');
+        /* 17 ยกเลิกด้วยบัญชี Google ที่ไม่มีปฏิทินของแอป */
+        await CS.enable(); calls();
+        const id17 = CS.settings().calendarId;
+        delete cloud.cals[id17];
+        toasts.length = 0;
+        r = await CS.disable();
+        check(T, 'ข17 ยกเลิก แต่ไม่พบปฏิทินในบัญชีที่เลือก → ปิดและล้างรหัส พร้อมบอกให้ลบเองในบัญชีที่เคยใช้', (r && r.removed) + ' | ' + CS.settings().on + ' | ' + CS.settings().calendarId + ' | ' + /ไม่พบปฏิทินของแอปในบัญชี Google ที่เลือก/.test(toasts[0] || ''), 'false | false |  | true');
+        calls();
+
+        /* ── ค. คำขอที่ส่งไป Google Calendar จริง (ดัก fetch — ไม่มีอะไรออกจากเครื่อง) ── */
+        const RT = CS._test.realTransport, reqs = [];
+        let route = () => ({ status: 200, body: {} });
+        const reply = (status, body) => ({ ok: status >= 200 && status < 300, status: status, json: async () => body, text: async () => JSON.stringify(body || {}) });
+        window.fetch = async (url, o) => {
+          if (String(url).indexOf('https://www.googleapis.com/calendar/v3') !== 0) return realFetch(url, o);
+          const q = { url: String(url), method: (o && o.method) || 'GET', auth: ((o && o.headers) || {}).Authorization || '', type: ((o && o.headers) || {})['Content-Type'] || '', body: o && o.body ? JSON.parse(o.body) : null };
+          reqs.push(q);
+          const a = route(q);
+          return reply(a.status, a.body);
+        };
+        const base = 'https://www.googleapis.com/calendar/v3';
+        CS._test.setToken('fake-cal-token');
+        route = q => /pageToken=p2/.test(q.url) ? { status: 200, body: { items: [{ id: 'e3', extendedProperties: { private: { mmKey: 'k3', mmSig: 's3' } } }] } }
+          : { status: 200, body: { nextPageToken: 'p2', items: [{ id: 'e1', extendedProperties: { private: { mmKey: 'k1', mmSig: 's1' } } }, { id: 'e2' }] } };
+        const listed = await RT.listEvents('abc@group.calendar.google.com', '2026-12-19T00:00:00+07:00');
+        check(T, 'ค1 อ่านกิจกรรม: เฉพาะของแอป (mmApp=1) ตั้งแต่ 00:00 น. วันนี้เวลาไทย · ทีละ 2,500 · ตามหน้าถัดไปจนหมด',
+          reqs.length + ' | ' + reqs[0].method + ' | ' + (reqs[0].url.indexOf(base + '/calendars/abc%40group.calendar.google.com/events?privateExtendedProperty=mmApp%3D1&timeMin=2026-12-19T00%3A00%3A00%2B07%3A00&maxResults=2500&showDeleted=false') === 0) + ' | ' + /&pageToken=p2$/.test(reqs[1].url) + ' | ' + listed.map(e => e.id + ':' + e.key + ':' + e.sig).join(),
+          '2 | GET | true | true | e1:k1:s1,e2::,e3:k3:s3');
+        check(T, 'ค1 ทุกคำขอแนบสิทธิ์ของผู้ใช้ (Bearer) และส่งไปที่ Google Calendar เท่านั้น', reqs.every(q => q.auth === 'Bearer fake-cal-token' && q.url.indexOf(base + '/') === 0), true);
+        reqs.length = 0; route = () => ({ status: 200, body: { id: 'newcal@group.calendar.google.com' } });
+        const made = await RT.createCalendar('Money Match – แจ้งเตือน', 'คำอธิบาย');
+        check(T, 'ค2 สร้างปฏิทิน: POST /calendars ชื่อ + เขตเวลาไทย', reqs[0].method + ' ' + reqs[0].url.slice(base.length) + ' | ' + reqs[0].body.summary + ' | ' + reqs[0].body.timeZone + ' | ' + reqs[0].type + ' | ' + made.id, 'POST /calendars | Money Match – แจ้งเตือน | Asia/Bangkok | application/json; charset=UTF-8 | newcal@group.calendar.google.com');
+        reqs.length = 0; route = () => ({ status: 200, body: { id: 'newcal@group.calendar.google.com' } });
+        await RT.showCalendar('newcal@group.calendar.google.com');
+        check(T, 'ค2 ติ๊กให้ปฏิทินใหม่แสดงในรายชื่อปฏิทินของผู้ใช้: PATCH /users/me/calendarList/<รหัส> { selected: true }', reqs[0].method + ' ' + reqs[0].url.slice(base.length) + ' | ' + JSON.stringify(reqs[0].body), 'PATCH /users/me/calendarList/newcal%40group.calendar.google.com?fields=id | {"selected":true}');
+        reqs.length = 0; route = () => ({ status: 200, body: { id: 'ev9', creator: { email: 'agent.demo@example.com' } } });
+        const ins = await RT.insertEvent('cal@x', { summary: 'ทดสอบ', start: { date: '2027-01-05' }, end: { date: '2027-01-06' } });
+        await RT.patchEvent('cal@x', 'ev9', { summary: 'แก้' });
+        check(T, 'ค3 เพิ่ม / แก้กิจกรรม: POST …/events · PATCH …/events/<id>', reqs.map(q => q.method + ' ' + q.url.slice(base.length)).join(' | ') + ' | ' + reqs[0].body.start.date + ' | ' + ins.creator.email, 'POST /calendars/cal%40x/events?fields=id%2Ccreator%2Femail | PATCH /calendars/cal%40x/events/ev9?fields=id | 2027-01-05 | agent.demo@example.com');
+        reqs.length = 0; route = () => ({ status: 410, body: { error: { message: 'Resource has been deleted' } } });
+        let threw = false;
+        try { await RT.deleteEvent('cal@x', 'ev9'); } catch (e) { threw = true; }
+        const gone = await RT.deleteCalendar('cal@x');
+        route = () => ({ status: 204, body: null });
+        const removed = await RT.deleteCalendar('cal@x');
+        check(T, 'ค4 ลบกิจกรรมที่ถูกลบไปแล้ว (410) ไม่ถือเป็นข้อผิดพลาด · ลบปฏิทิน: ไม่พบ = false · สำเร็จ = true', threw + ' | ' + gone + ' | ' + removed + ' | ' + reqs.map(q => q.method + ' ' + q.url.slice(base.length)).join(' | '), 'false | false | true | DELETE /calendars/cal%40x/events/ev9 | DELETE /calendars/cal%40x | DELETE /calendars/cal%40x');
+        route = () => ({ status: 403, body: { error: { message: 'Google Calendar API has not been used in project 123 before or it is disabled.', errors: [{ reason: 'accessNotConfigured' }] } } });
+        let msg403 = '';
+        try { await RT.listEvents('cal@x', '2026-12-19T00:00:00+07:00'); } catch (e) { msg403 = CS.errorText(e); }
+        check(T, 'ค5 ยังไม่ได้เปิด Google Calendar API ในโปรเจกต์ → ข้อความบอกสาเหตุตรง ๆ', msg403, 'ยังไม่ได้เปิด Google Calendar API ในโปรเจกต์ Google Cloud ของแอป');
+        route = () => ({ status: 401, body: { error: { message: 'Invalid Credentials' } } });
+        let code401 = '';
+        try { await RT.listEvents('cal@x', '2026-12-19T00:00:00+07:00'); } catch (e) { code401 = e.code; }
+        check(T, 'ค6 Google ตอบว่าสิทธิ์ใช้ไม่ได้ (401) → ทิ้งสิทธิ์นั้น แล้วบอกให้กดปุ่มอีกครั้ง', code401 + ' | ' + CS._test.hasToken() + ' | ' + CS.errorText({ code: code401 }), 'unauthorized | false | สิทธิ์ปฏิทินหมดอายุ — กดปุ่มอีกครั้งเพื่อขอสิทธิ์ใหม่');
+        window.fetch = realFetch;
+        const src = await (await fetch('calendar-sync.js?_t=' + Date.now(), { cache: 'no-store' })).text();
+        check(T, 'ค7 ไม่เรียกคำสั่งถอนสิทธิ์ของ Google (ถอนทุกสิทธิ์ของแอปรวม Drive) · ขอ token เฉพาะสิทธิ์ปฏิทิน', /\.revoke\s*\(/.test(src) + ' | ' + /include_granted_scopes:\s*false/.test(src), 'false | true');
+        /* ค8 การโหลดสคริปต์ของ Google ก่อนเปิดหน้าต่างขอสิทธิ์ — ชี้ไปที่ไฟล์ทดสอบในเครื่อง ไม่ติดต่อ Google */
+        const gisTags = s => Array.from(document.scripts).filter(x => (x.getAttribute('src') || '').indexOf(s) === 0).length;
+        const badSrc = 'missing-gis-client-' + Date.now() + '.js';   /* ไม่มีไฟล์นี้ → โหลดไม่สำเร็จ เหมือนเน็ตหลุด */
+        CS._test.setGisSrc(badSrc);
+        let gisCode = '';
+        try { await CS._test.loadGis(); } catch (e) { gisCode = (e && e.code) || 'error'; }
+        check(T, 'ค8 โหลดสคริปต์ของ Google ไม่สำเร็จ → บอกสาเหตุ · ไม่ทิ้งแท็กที่เสียค้างไว้ (กดปุ่มอีกครั้งจึงลองโหลดใหม่ได้)', gisCode + ' | ' + gisTags(badSrc) + ' | ' + CS.errorText({ code: gisCode }), 'gis_load_failed | 0 | โหลดสคริปต์ของ Google ไม่ได้ (ไม่มีเน็ต?)');
+        gisUrl = URL.createObjectURL(new Blob(['window.google = window.google || {}; google.accounts = google.accounts || {}; google.accounts.oauth2 = google.accounts.oauth2 || { mmTest: 1 };'], { type: 'text/javascript' }));
+        CS._test.setGisSrc(gisUrl);
+        const deadTag = document.createElement('script');   /* แท็กของสคริปต์ตัวเดียวกันที่ค้างอยู่แต่ไม่ทำงาน (เช่น ของ drive-sync.js ที่โหลดไม่สำเร็จ) */
+        deadTag.type = 'text/plain'; deadTag.setAttribute('src', gisUrl); document.head.appendChild(deadTag);
+        const gisT0 = Date.now();
+        let gisUp = false;
+        try { await CS._test.loadGis(); gisUp = !!(window.google && google.accounts && google.accounts.oauth2 && google.accounts.oauth2.mmTest); } catch (e) {}
+        const gisWait = Date.now() - gisT0;
+        check(T, 'ค8 มีแท็กของสคริปต์เดียวกันค้างอยู่แต่ไม่พร้อม → รอราว 2 วินาที แล้วโหลดเองจนพร้อมใช้', gisUp + ' | ' + (gisWait >= 1900 && gisWait < 8000), 'true | true');
+
+        /* ── ง. หน้าแรกจริง ── */
+        localStorage.setItem('aia_currentUser', realUid || TU);
+        const WD = await openPage('dashboard.html');
+        const box = WD.document.getElementById('calendar-sync-card');
+        const offInFile = !(WD.AIA_DRIVE && WD.AIA_DRIVE.calendar);
+        check(T, 'ง1 หน้าแรกมีที่วางการ์ด ถัดจากแผง “แจ้งเตือนต่ออายุกรมธรรม์” · โหลด calendar-sync.js ต่อจาก drive-sync.js', !!box && box.previousElementSibling.id === 'renewal-panel' && !!WD.CalendarSync && !!WD.DriveSync && !!WD.CALC.reminderItems, true);
+        if (offInFile) check(T, 'ง1 ยังปิดไว้ใน drive-config.js → หน้าแรกไม่แสดงการ์ด และไม่โหลดสคริปต์ของ Google', (box.style.display === 'none') + ' | ' + !WD.document.querySelector('script[src*="accounts.google.com/gsi"]'), 'true | true');
+        else check(T, 'ง1 เปิดใช้ใน drive-config.js → หน้าแรกแสดงการ์ด', box.style.display !== 'none' && /แจ้งเตือนในปฏิทิน Google/.test(box.textContent), true);
+        WD.CalendarSync._test.suspend(true);
+        WD.CalendarSync._test.setConfig({ calendar: true });
+        WD.CalendarSync.render();
+        check(T, 'ง2 เปิดใช้แล้วการ์ดแสดงในหน้าแรก กว้างเท่าแผงแจ้งเตือนด้านบน', box.style.display !== 'none' && /แจ้งเตือนในปฏิทิน Google/.test(box.textContent) && Math.abs(box.getBoundingClientRect().width - WD.document.getElementById('renewal-panel').getBoundingClientRect().width) < 1, true);
+        WD.CalendarSync._test.setConfig({ calendar: !offInFile });
+        WD.CalendarSync.render();
+        localStorage.setItem('aia_currentUser', TU);
+      } finally {
+        window.fetch = realFetch;
+        localStorage.setItem('aia_currentUser', TU);
+        CS._test.reset(); CS._test.setTransport(null); CS._test.setTokenProvider(null); CS._test.setSleep(null);
+        /* ของปลอมจาก ค8: แท็กสคริปต์ทดสอบ · window.google ปลอม · ที่อยู่สคริปต์ของ Google กลับเป็นของจริง */
+        if (gisUrl) { Array.from(document.scripts).filter(x => (x.getAttribute('src') || '') === gisUrl).forEach(x => x.remove()); URL.revokeObjectURL(gisUrl); }
+        try {
+          if (window.google && google.accounts && google.accounts.oauth2 && google.accounts.oauth2.mmTest) {
+            delete google.accounts.oauth2;
+            if (!hadGis.accounts) delete google.accounts;
+            if (!hadGis.google) delete window.google;
+          }
+        } catch (e) {}
+        CS._test.setGisSrc(null);
+        CS._test.setConfig({ calendar: !!(window.AIA_DRIVE && window.AIA_DRIVE.calendar) });
+        CS._test.suspend(false);
+        if (prevToast) window.showToast = prevToast; else delete window.showToast;
+        card.remove();
+        if (realUid) localStorage.setItem('aia_currentUser', realUid); else localStorage.removeItem('aia_currentUser');
+        writeUsers(readUsers().filter(x => x.id !== TU));
+        ['aia_cal_state_', 'aia_cal_set_', 'aia_drive_state_'].forEach(k => localStorage.removeItem(k + TU));
+        if (DS && DS._test) DS._test.suspend(false);
+      }
+    });
+
     await group('ภาษี — ลดหย่อนข้ามหน้า', async () => {
       const T = 'ภาษี — ลดหย่อนข้ามหน้า';
       patchMock(c => { c.taxInputs.mortgage = 50000; });   /* กรอกดอกเบี้ยบ้านในหน้าลดหย่อนภาษี (หน้าคำนวณภาษีไม่มีช่องนี้) */
@@ -2825,6 +3252,7 @@ async function runAll() {
   } finally {
     cleanupMock(false);
     if (driveTok) sessionStorage.setItem('aia_drive_token', driveTok); else sessionStorage.removeItem('aia_drive_token');
+    if (calTok) sessionStorage.setItem('aia_cal_token', calTok); else sessionStorage.removeItem('aia_cal_token');
     btn.disabled = false;
     renderSummary(true);
   }

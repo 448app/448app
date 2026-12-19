@@ -1360,6 +1360,157 @@
     };
   }
 
+  /* ═══════════════════════════════════════════════
+     8) รายการแจ้งเตือนล่วงหน้า (ปฏิทิน Google — calendar-sync.js)
+     รายการที่ตัวแทนควรรู้ล่วงหน้าในอีก N วัน (ค่าเริ่มต้น 60) จากข้อมูลลูกค้าทั้งหมด — ฟังก์ชันล้วน ไม่แตะหน้าจอ ไม่ติดต่อ Google
+     เรื่องที่เตือนชุดเดียวกับแอปสรุปกรมธรรม์ของสำนักงาน (Notify.gs remindersFor_) และใช้กติกาเดียวกับหน้าแรกของแอปนี้ (computePolicyEvents):
+       · 'premium'  งวดชำระเบี้ยของสัญญาหลักทุกงวดในช่วง (policyDue ทีละงวด — ชำระรายเดือนได้หลายงวด) · last = งวดสุดท้ายของระยะเวลาชำระเบี้ย
+                    ยอด = เบี้ยต่อปีที่นับ ณ วันนั้น (สัญญาหลัก + สัญญาเพิ่มเติม — premiumBreakdownAt) ÷ จำนวนงวดต่อปี · ชำระครั้งเดียว = ยอดเต็ม
+                    กรมธรรม์ที่ไม่มีผลบังคับ · หยุดพักชำระเบี้ย · ชำระครบแล้ว ไม่มีงวด (เหมือนช่อง "ครบกำหนดชำระเบี้ยฯ" ของตารางสรุป)
+       · 'end'      วันครบสัญญาของกรมธรรม์ที่มีผลบังคับ (ช่อง end · กรมธรรม์รุ่นเก่า: endDate / start + duration / renewalDate แบบเดียวกับหน้าแรก)
+       · 'birthday' วันเกิดลูกค้าครั้งถัดไป (เกิด 29 ก.พ. ในปีที่ไม่มีวันนั้น → 1 มี.ค. แบบเดียวกับหน้าแรก)
+     opts: today 'YYYY-MM-DD' (ไม่ส่ง = วันนี้) · days (60) · kinds { premium, end, birthday } (false = ไม่เอาเรื่องนั้น)
+     คืนรายการเรียงตามวันที่ [{ kind, last, date, clientId, client, nickname, policy, detail, amount, tag, title, key }]
+       key = ตัวบ่งชี้ของรายการ (เรื่อง · ลูกค้า · กรมธรรม์ · วันที่) — ตัวซิงก์ใช้จับคู่กับกิจกรรมในปฏิทิน ข้อมูลเดิมได้ key เดิมทุกครั้ง
+  ═══════════════════════════════════════════════ */
+  const REMIND_DAYS = 60;
+  const REMIND_KINDS = [
+    { key: 'premium',  label: 'ครบกำหนดชำระเบี้ย' },
+    { key: 'end',      label: 'ครบสัญญา / ต่ออายุ' },
+    { key: 'birthday', label: 'วันเกิดลูกค้า' },
+  ];
+  const REMIND_MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+  const REMIND_WEEKDAYS = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
+  const REMIND_DIGEST_MAX = 40;      /* จำนวนบรรทัดสูงสุดต่อสัปดาห์ในสรุปรายสัปดาห์ */
+  function sumAddDays(iso, n) { const d = sumParse(iso); if (!d) return ''; d.setDate(d.getDate() + n); return sumIso(d); }
+  function remindHash(str) { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h * 33) ^ str.charCodeAt(i)) >>> 0; return h.toString(36); }
+  function remindIso(v) { const m = SUM_DATE_RE.exec(String(v || '')); return m ? m[0] : ''; }
+  /* วันครบสัญญา — ลำดับการอ่านช่องเดียวกับหน้าแรก (computePolicyEvents) */
+  function remindEndIso(p) {
+    let end = remindIso(p.end || p.endDate);
+    const start = remindIso(p.start || p.startDate);
+    if (!end && start && Number(p.duration) > 0) end = sumAddMonths(start, Math.round(Number(p.duration) * 12));
+    return end || remindIso(p.renewalDate);
+  }
+  /* งวดชำระของสัญญาหลักทุกงวดตั้งแต่ fromIso ถึง untilIso (รวมวันปลายทั้งสองข้าง) — ถาม policyDue ทีละงวด จึงตรงกับช่อง "ครบกำหนดชำระเบี้ยฯ" เสมอ
+     คืน [{ date, last }] · last = กรอกระยะเวลาชำระเบี้ยไว้ และงวดถัดจากนี้เลยระยะชำระแล้ว (งวดสุดท้าย) · ชำระครั้งเดียว = วันเริ่มกรมธรรม์ที่ยังมาไม่ถึง */
+  function policyInstallments(p, fromIso, untilIso) {
+    const out = [];
+    if (!p || !SUM_DATE_RE.test(fromIso || '') || !SUM_DATE_RE.test(untilIso || '')) return out;
+    const single = !payMode(p).months;
+    let cursor = fromIso;
+    for (let i = 0; i < 100; i++) {
+      const d = policyDue(p, cursor).date;
+      if (!d || d > untilIso) break;
+      out.push({ date: d, last: !single && !!nextInstallment(p, sumAddDays(d, 1)).paidUp });
+      if (single) break;
+      cursor = sumAddDays(d, 1);
+    }
+    return out;
+  }
+  function reminderItems(clients, opts) {
+    opts = opts || {};
+    const today = SUM_DATE_RE.test(opts.today || '') ? opts.today : sumIso(new Date());
+    const days = Number(opts.days) > 0 ? Math.floor(Number(opts.days)) : REMIND_DAYS;
+    const until = sumAddDays(today, days);
+    const want = Object.assign({ premium: true, end: true, birthday: true }, opts.kinds || {});
+    const text = s => String(s == null ? '' : s).trim();
+    const items = [];
+    const add = (c, o) => {
+      const name = [c.firstName, c.lastName].map(text).filter(Boolean).join(' ') || 'ลูกค้า';
+      const nick = text(c.nickname);
+      const tag = o.kind === 'premium' ? (o.last ? 'งวดสุดท้าย' : 'ชำระเบี้ย') : o.kind === 'end' ? 'ครบสัญญา' : 'วันเกิด';
+      items.push(Object.assign({
+        last: false, clientId: String(c.id || ''), client: name, nickname: nick, policy: '', amount: 0, tag: tag,
+        title: '[' + tag + '] ' + name + (nick ? ' (' + nick + ')' : '') + ' · ' + o.detail,
+      }, o));
+    };
+    (clients || []).forEach(c => {
+      if (!c) return;
+      const used = {};
+      (Array.isArray(c.policies) ? c.policies : []).forEach((p0, i) => {
+        if (!p0 || !policyActive(p0)) return;
+        const p = p0.start ? p0 : Object.assign({}, p0, { start: p0.startDate || '' });
+        /* ตัวบ่งชี้กรมธรรม์: id (ฉบับที่นำเข้า) หรือ เลขที่ · ชื่อแบบ · บริษัท · วันเริ่ม · เวลาที่เพิ่ม — ซ้ำกันในลูกค้าคนเดียวให้ต่อท้ายลำดับ */
+        let pk = remindHash(String(p.id || [p.number || '', p.name || '', p.company || '', p.start || '', p.addedAt || ''].join('|')));
+        if (used[pk]) pk += '-' + i;
+        used[pk] = 1;
+        const label = [p.company, p.name || p.type].map(text).filter(Boolean).join(' ') + (text(p.number) ? ' (' + text(p.number) + ')' : '');
+        if (want.end) {
+          const end = remindEndIso(p);
+          if (end && end >= today && end <= until) add(c, { kind: 'end', date: end, policy: label, detail: 'ครบสัญญา / ต่ออายุ', key: 'end:' + c.id + ':' + pk + ':' + end });
+        }
+        if (want.premium) {
+          const mode = payMode(p);
+          policyInstallments(p, today, until).forEach(x => {
+            const amount = mode.perYear ? premiumBreakdownAt(p, x.date, c).total / mode.perYear : premiumBreakdown(p).total;
+            const money = amount > 0 ? sumFmt(Math.round(amount * 100) / 100) + ' บาท (' + mode.key + ')' : mode.key;
+            add(c, { kind: 'premium', last: x.last, date: x.date, policy: label, amount: amount, detail: money, key: 'premium:' + c.id + ':' + pk + ':' + x.date });
+          });
+        }
+      });
+      if (want.birthday) {
+        const b = SUM_DATE_RE.exec(String(c.dob || c.birthdate || ''));
+        const y0 = Number(today.slice(0, 4));
+        for (let y = y0; b && y <= y0 + 1; y++) {
+          const d = sumIso(new Date(y, Number(b[2]) - 1, Number(b[3])));
+          if (d < today || d > until) continue;
+          const age = y - Number(b[1]);
+          add(c, { kind: 'birthday', date: d, detail: age > 0 ? 'อายุครบ ' + age + ' ปี' : 'วันเกิด', key: 'birthday:' + c.id + ':' + d });
+          break;
+        }
+      }
+    });
+    const order = { premium: 0, end: 1, birthday: 2 };
+    items.sort((a, b) => a.date !== b.date ? (a.date < b.date ? -1 : 1)
+      : order[a.kind] !== order[b.kind] ? order[a.kind] - order[b.kind]
+      : a.client !== b.client ? (a.client < b.client ? -1 : 1) : (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    return items;
+  }
+  /* 'จ. 21 ธ.ค.' · ช่วงวันที่ '21–27 ธ.ค. 2569' / '28 ธ.ค. 2569 – 3 ม.ค. 2570' */
+  function remindDayLabel(iso) { const d = sumParse(iso); return d ? REMIND_WEEKDAYS[d.getDay()] + ' ' + d.getDate() + ' ' + REMIND_MONTHS[d.getMonth()] : ''; }
+  function remindRange(a, b) {
+    const x = sumParse(a), y = sumParse(b);
+    if (!x || !y) return '';
+    const end = y.getDate() + ' ' + REMIND_MONTHS[y.getMonth()] + ' ' + (y.getFullYear() + 543);
+    if (x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth()) return x.getDate() + '–' + end;
+    return x.getDate() + ' ' + REMIND_MONTHS[x.getMonth()] + (x.getFullYear() !== y.getFullYear() ? ' ' + (x.getFullYear() + 543) : '') + ' – ' + end;
+  }
+  /* สรุปรายสัปดาห์ — 1 รายการต่อวันจันทร์ในช่วง (ตัวซิงก์ลงเป็นกิจกรรมเช้าวันจันทร์ แล้ว Google ส่งอีเมลเตือนของกิจกรรมนั้นเอง)
+     เนื้อหา = รายการของสัปดาห์นั้น (จันทร์–อาทิตย์) + สัปดาห์ถัดไป ตามข้อมูล ณ วันที่ซิงก์ · สองสัปดาห์นั้นไม่มีรายการเลย = ไม่มีสรุปของวันจันทร์นั้น
+     opts เหมือน reminderItems · คืน [{ date (วันจันทร์), title, lines[], count, next, key }] */
+  function reminderDigests(clients, opts) {
+    opts = opts || {};
+    const today = SUM_DATE_RE.test(opts.today || '') ? opts.today : sumIso(new Date());
+    const days = Number(opts.days) > 0 ? Math.floor(Number(opts.days)) : REMIND_DAYS;
+    const until = sumAddDays(today, days);
+    const items = reminderItems(clients, { today: today, days: days + 14, kinds: opts.kinds });
+    const line = it => '• ' + remindDayLabel(it.date) + ' — [' + it.tag + '] ' + it.client + (it.nickname ? ' (' + it.nickname + ')' : '') + ' · ' + it.detail + (it.policy ? ' · ' + it.policy : '');
+    const out = [];
+    for (let m = sumAddDays(today, (8 - sumParse(today).getDay()) % 7); m <= until; m = sumAddDays(m, 7)) {
+      const w1 = items.filter(it => it.date >= m && it.date <= sumAddDays(m, 6));
+      const w2 = items.filter(it => it.date >= sumAddDays(m, 7) && it.date <= sumAddDays(m, 13));
+      if (!w1.length && !w2.length) continue;
+      const n = kind => w1.filter(it => it.kind === kind).length;
+      const parts = [n('premium') ? 'ชำระเบี้ย ' + n('premium') : '', n('end') ? 'ครบสัญญา ' + n('end') : '', n('birthday') ? 'วันเกิด ' + n('birthday') : ''].filter(Boolean);
+      const lines = [];
+      const block = (head, list) => {
+        lines.push(head);
+        if (!list.length) lines.push('ไม่มีรายการ');
+        list.slice(0, REMIND_DIGEST_MAX).forEach(it => lines.push(line(it)));
+        if (list.length > REMIND_DIGEST_MAX) lines.push('… และอีก ' + (list.length - REMIND_DIGEST_MAX) + ' รายการ (เปิดแอปเพื่อดูทั้งหมด)');
+      };
+      block('สัปดาห์นี้ (' + remindRange(m, sumAddDays(m, 6)) + ')', w1);
+      lines.push('');
+      block('สัปดาห์หน้า (' + remindRange(sumAddDays(m, 7), sumAddDays(m, 13)) + ')', w2);
+      out.push({
+        date: m, count: w1.length, next: w2.length, lines: lines, key: 'digest:' + m,
+        title: 'สรุปสัปดาห์นี้ · ' + (parts.length ? parts.join(' · ') : 'ไม่มีรายการ') + (w2.length ? ' · สัปดาห์หน้า ' + w2.length + ' รายการ' : ''),
+      });
+    }
+    return out;
+  }
+
   window.CALC = {
     VERSION: '1',
     num, ageYears, ageInt, incomeAnnual, annualContrib, fv, assetFV,
@@ -1378,5 +1529,6 @@
     SUM_COLS, SUM_LIFE_TYPES, sumShortDate, sumLongDate, sumFmt, summaryCoverage, policyDue, summaryDue, policySummary,
     riderFromCategory, guessPolicyType, primaryCoverage,
     familySummary,
+    REMIND_DAYS, REMIND_KINDS, sumAddDays, policyInstallments, reminderItems, reminderDigests,
   };
 })();

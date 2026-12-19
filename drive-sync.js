@@ -184,7 +184,11 @@
 
   /* ═══════════════ สิทธิ์เข้า Drive (token) ═══════════════ */
   class DriveError extends Error { constructor(code, detail) { super(code); this.code = code; this.detail = detail || ''; } }
+  /* _memToken = สิทธิ์ปลอมของชุดทดสอบ (tests.html) เก็บในหน่วยความจำของหน้านี้เท่านั้น ไม่ลง sessionStorage —
+     หน้าอื่นที่ชุดทดสอบเปิดค้างไว้ (iframe ใช้ sessionStorage ร่วมกัน) จะได้ไม่หยิบไปเรียก Google Drive จริง · ใช้งานจริงค่านี้เป็น null เสมอ */
+  let _memToken = null;
   function readToken() {
+    if (_memToken) return _memToken.exp > Date.now() + 30000 ? _memToken : null;
     try { const t = JSON.parse(sessionStorage.getItem(TOKEN_KEY) || 'null'); return (t && t.token && t.exp > Date.now() + 30000) ? t : null; }
     catch (e) { return null; }
   }
@@ -192,7 +196,7 @@
     sessionStorage.setItem(TOKEN_KEY, JSON.stringify({ token, email: email || '', exp: Date.now() + Math.max(120, (ttlSec || 3500) - 60) * 1000 }));
     if (email) localStorage.setItem(HINT_KEY, email);
   }
-  function clearToken() { sessionStorage.removeItem(TOKEN_KEY); }
+  function clearToken() { _memToken = null; sessionStorage.removeItem(TOKEN_KEY); }
   function fbAuthInst() { try { return (window.firebase && firebase.apps && firebase.apps.length) ? firebase.auth() : null; } catch (e) { return null; } }
   function hasGoogleProvider() {
     const a = fbAuthInst(), u = a && a.currentUser;
@@ -836,7 +840,7 @@
     _test: {
       decide, mergeData, observe, applyPayload, buildPayload, markDirty, collectRefs, collectFileRefs, dropLocalFiles, hash, chipText,
       setTransport(t) { transport = t || realTransport; },
-      setToken(tok) { tok ? saveToken(tok, '', 3600) : clearToken(); },   /* สิทธิ์ปลอมของชุดทดสอบ — ไม่เขียนทับอีเมลบัญชี Google ที่เครื่องจำไว้ */
+      setToken(tok) { if (tok) _memToken = { token: tok, email: '', exp: Date.now() + 3600000 }; else clearToken(); },   /* สิทธิ์ปลอมของชุดทดสอบ — อยู่ในหน่วยความจำของหน้านี้เท่านั้น · ไม่เขียนทับอีเมลบัญชี Google ที่เครื่องจำไว้ */
       suspend(on) { _suspended = !!on; clearTimeout(_timer); clearTimeout(_obsTimer); },
       reset() { localStorage.removeItem(STATE_PREFIX + uidNow()); },
       clearDirty() { const st = loadState(); st.dirtySince = null; st.dirtySeq = 0; saveState(st); },
